@@ -9,13 +9,13 @@ const zhOpen = new Set();  // captures whose translation was opened by right-cli
 // ------------------------------------------------------------ tabs
 function setTab(name) {
   $("#right").classList.toggle("shots-tab", name === "shots");
-  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
+  document.querySelectorAll("#tabs [data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
   $("#lyrics").hidden = name !== "speech";
   shotsEl.hidden = name !== "shots";
-  $("#btnPick").hidden = name !== "speech";
+  $("#btnPick").hidden = $("#btnAddLine").hidden = name !== "speech";
   if (name === "shots") setPicking(false);
 }
-document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
+document.querySelectorAll("#tabs [data-tab]").forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
 
 // ------------------------------------------------------------ list
 function renderShots() {

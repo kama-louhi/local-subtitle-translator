@@ -79,6 +79,9 @@ Under **Settings → Storage folders**:
 | Local translation reads awkwardly | A limit of small models; edit the line or use Gemini |
 | YouTube download fails | Often after site changes: `.venv\Scripts\python.exe -m pip install -U yt-dlp` |
 
+## Inserting lines
+To add a missed line, pause there, press **+ Insert line** above the transcript, type the original and save (an empty translation is filled in), or use re-recognize to have that time range listened to.
+
 ## Known limits
 - Mixed Japanese/English is only separated at pauses, for stretches of about a second or more; single English words inside a sentence and English in songs are not detected separately
 - Uploaded subtitles with heavy effects that cannot be tidied up are replaced by speech recognition; the title then shows **Messy CC, used speech**

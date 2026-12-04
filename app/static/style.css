@@ -201,6 +201,7 @@ dialog a { color: #8ab4ff; }
 #tabs button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 11px 18px; font-size: 15px; font-weight: 700; color: #ffffff77; }
 #tabs button:hover { color: #fff; }
 #tabs button.on { color: #fff; border-bottom-color: #fff; }
+#tabs #btnAddLine { margin: auto 0 auto auto; padding: 5px 12px; border: 1px solid #ffffff2e; border-radius: 999px; font-size: 12px; white-space: nowrap; }
 #shotCount { font-size: 12px; opacity: .7; }
 #right.shots-tab #btnSync { display: none; }
 #shots { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 18px 40px; }
@@ -334,8 +335,11 @@ dialog a { color: #8ab4ff; }
 #dlgSet { max-height: 94vh; overflow-y: auto; }
 
 /* compact header and settings */
-#rhead .hbtns { width: 100%; justify-content: flex-start; flex-wrap: nowrap; }
-#rhead .grow { flex: 1; }
+/* in a narrow window the icon group moves to its own line instead of squeezing the switches */
+#rhead .hbtns { width: 100%; justify-content: flex-start; }
+#rhead .seg { flex-shrink: 0; }
+#rhead .seg button { white-space: nowrap; }
+#rhead .hright { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .hic { width: 34px; height: 34px; flex: 0 0 auto; display: grid; place-items: center; background: none; border: 0; border-radius: 50%; color: #ddd; padding: 0; }
 .hic svg { width: 20px; height: 20px; fill: currentColor; }
 .hic:hover { background: #ffffff1f; }
@@ -368,3 +372,16 @@ dialog .stepper input { flex: 1; width: auto; min-width: 0; margin: 0; padding: 
 dialog .note:empty { display: none; }
 .iconbtn { display: grid; place-items: center; padding: 6px 11px; }
 .iconbtn svg { width: 18px; height: 18px; fill: currentColor; }
+
+/* narrow window (the app can be 900 wide): tighten the bottom bar so every button stays on screen */
+@media (max-width: 1100px) {
+  #ctrlRow { gap: 6px; }
+  #ctrlRow .grp { gap: 8px; }
+  #ctrlRow .ic { width: 46px; height: 46px; }
+  #ctrlRow .ic svg { width: 30px; height: 30px; }
+  #ctrlRow .ic.big { width: 56px; height: 56px; }
+  #ctrlRow .ic.big svg { width: 38px; height: 38px; }
+  #ctrlRow .pill { font-size: 14px; padding: 9px 13px; }
+  #time { font-size: 13px; margin-left: 0; }
+  #vol { width: 70px; }
+}

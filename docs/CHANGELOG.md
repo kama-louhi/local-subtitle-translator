@@ -1,5 +1,11 @@
 # 版本紀錄 / Changelog
 
+## 1.0.6（2026-12-05）
+- 修正小視窗時右上角按鈕被擠扁、底部全螢幕按鈕被切掉
+  *Fixed squashed switches and a cut-off full-screen button in small windows*
+- 可以自己插入一句字幕（字幕清單上方的「＋ 插入一句」，從目前播放位置開始）
+  *Insert your own subtitle lines (+ Insert line above the transcript; starts at the current time)*
+
 ## 1.0.5（2026-12-04）
 - 歌曲只辨識出少少幾句的問題：新增「聲音類型」（自動／說話／歌曲）
   *Songs losing most lines: new audio type option (Auto / Speech / Song)*

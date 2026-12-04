@@ -511,9 +511,55 @@ async function openLine(i, focusTime) {
   $("#edStart").value = seg.start;
   $("#edEnd").value = seg.end;
   $("#edMsg").textContent = "";
+  $("#edTitle").textContent = "修改這一句";
+  $("#edDelete").hidden = false;
   showEngine(dlgLine, set.has_key);
   dlgLine.showModal();
   if (focusTime) $("#edStart").select();
+}
+
+// type in a line the recognition missed, starting where the video is now
+async function openNewLine() {
+  const job = state.job;
+  if (!job) { alert("先開啟一部影片。"); return; }
+  if (job.status !== "done" && job.status !== "error") { alert("影片還在處理中，跑完才能修改。"); return; }
+  video.pause();
+  state.stopAt = null;
+  const set = await (await fetch("/api/settings")).json();
+  const inside = state.segs.find((s) => s.start <= video.currentTime && video.currentTime < s.end);
+  const start = inside ? inside.end : video.currentTime;  // don't start on top of an existing line
+  const next = state.segs.find((s) => s !== inside && s.start >= start);
+  const end = next && next.start - start >= 0.5 ? Math.min(start + 3, next.start) : start + 2;
+  editing = { job: job.id, index: -1, origStart: 0, isNew: true };
+  $("#edText").value = "";
+  $("#edZh").value = "";
+  $("#edStart").value = start.toFixed(2);
+  $("#edEnd").value = end.toFixed(2);
+  $("#edTitle").textContent = "新增一句";
+  $("#edDelete").hidden = true;
+  $("#edMsg").textContent = "譯文留白的話，儲存時會自動翻譯。";
+  showEngine(dlgLine, set.has_key);
+  dlgLine.showModal();
+  $("#edText").focus();
+}
+$("#btnAddLine").onclick = openNewLine;
+
+async function saveNewLine() {
+  const asked = editing;
+  let zh = $("#edZh").value;
+  if (!$("#edText").value.trim()) { $("#edMsg").textContent = "請先輸入原文。"; $("#edText").focus(); return; }
+  if (!zh.trim() && !asked.noAuto) {
+    $("#edMsg").textContent = "翻譯中…";
+    const j = await postLine("line/redo", { mode: "translate", engine: dlgLine.dataset.engine });
+    if (editing !== asked || !dlgLine.open) return;
+    if (!j) { asked.noAuto = true; $("#edMsg").textContent = "翻譯失敗。再按一次「儲存」會先不含翻譯存入。"; return; }
+    zh = j.zh;
+  }
+  const saved = await postLine("lines/add", { zh });
+  if (!saved) return;
+  await reloadLines();
+  dlgLine.close();
+  lyrics.children[saved.index]?.scrollIntoView({ block: "center" });
 }
 
 function lineForm(extra) {
@@ -581,6 +627,7 @@ $("#edCancel").onclick = () => dlgLine.close();
 dlgLine.addEventListener("close", () => { video.pause(); state.stopAt = null; });
 $("#formLine").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (editing.isNew) return saveNewLine();
   if (await postLine("line", { zh: $("#edZh").value })) { await reloadLines(); dlgLine.close(); }
 });
 $("#edDelete").onclick = async () => {

@@ -942,19 +942,24 @@ def save_line(job, index, start, end, text, zh):
     save_job(job)
 
 
-def replace_lines(job, start, end, text, zh):
-    """Replace every line whose middle falls in [start, end) with one line (or insert it). -> its index."""
-    kept = [s for s in job["segments"] if not start <= (s["start"] + s["end"]) / 2 < end]
+def insert_line(job, start, end, text, zh):
+    """Add a line without touching the others. -> its index."""
     seg = {"id": 0, "start": round(start, 2), "end": round(end, 2), "text": text, "zh": zh, "asr": text, "g": 1, "edited": 1}
-    if job.get("lang") == "ja":
+    if job.get("lang") == "ja" or re.search(r"[\u3040-\u30ff]", text):
         seg["words"] = readings(text)
-    kept.append(seg)
-    kept.sort(key=lambda s: s["start"])
-    for i, s in enumerate(kept):
+    segs = job.setdefault("segments", [])
+    segs.append(seg)
+    segs.sort(key=lambda s: s["start"])
+    for i, s in enumerate(segs):
         s["id"] = i
-    job["segments"] = kept
     save_job(job)
     return seg["id"]
+
+
+def replace_lines(job, start, end, text, zh):
+    """Replace every line whose middle falls in [start, end) with one line (or insert it). -> its index."""
+    job["segments"] = [s for s in job["segments"] if not start <= (s["start"] + s["end"]) / 2 < end]
+    return insert_line(job, start, end, text, zh)
 
 
 def delete_line(job, index):

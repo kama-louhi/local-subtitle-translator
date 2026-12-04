@@ -184,12 +184,17 @@ def post_settings(engine: str = Form(None), gemini_key: str = Form(None), ocr_en
     return _public_settings()
 
 
-def _editable_line(job_id, index, orig_start):
+def _done_job(job_id):
     job = P.load_job(job_id)
     if not job:
         raise HTTPException(404)
     if job["status"] not in ("done", "error"):
         raise HTTPException(409, "影片還在處理中，跑完才能修改。")
+    return job
+
+
+def _editable_line(job_id, index, orig_start):
+    job = _done_job(job_id)
     segs = job.get("segments") or []
     if not 0 <= index < len(segs) or abs(segs[index]["start"] - orig_start) > 0.05:
         raise HTTPException(409, "字幕已經變動，請重新整理頁面。")
@@ -207,6 +212,15 @@ def edit_line(job_id: str, index: int = Form(...), orig_start: float = Form(...)
             raise HTTPException(400, "原文不能空白，結束時間要大於開始時間。")
         P.save_line(job, index, start, end, text.strip(), zh.strip())
     return {"ok": True}
+
+
+@app.post("/api/jobs/{job_id}/lines/add")
+def add_line(job_id: str, start: float = Form(...), end: float = Form(...), text: str = Form(""), zh: str = Form("")):
+    """A line the recognition missed, typed in by the user."""
+    job = _done_job(job_id)
+    if not text.strip() or end <= start or start < 0:
+        raise HTTPException(400, "原文不能空白，結束時間要大於開始時間。")
+    return {"index": P.insert_line(job, start, end, text.strip(), zh.strip())}
 
 
 @app.post("/api/jobs/{job_id}/replace")
@@ -249,7 +263,7 @@ def delete_lines(job_id: str, items: str = Form(...)):
 @app.post("/api/jobs/{job_id}/line/redo")
 def redo_line(job_id: str, index: int = Form(...), orig_start: float = Form(...), mode: str = Form(...),
               engine: str = Form(...), start: float = Form(...), end: float = Form(...), text: str = Form("")):
-    job = _editable_line(job_id, index, orig_start)
+    job = _done_job(job_id) if index == -1 else _editable_line(job_id, index, orig_start)  # -1: a new line
     if mode == "asr" and not 0 <= start < end <= start + 60:
         raise HTTPException(400, "時間範圍要在 60 秒以內，結束要大於開始。")
     if engine == "gemini" and not S.get("gemini_key"):

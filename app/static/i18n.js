@@ -30,7 +30,7 @@ const EN = {
   "自動偵測": "Auto detect", "日文": "Japanese", "英文": "English", "有原生字幕就直接用": "Use uploaded subtitles if available", "聲音類型": "Audio type", "自動": "Auto", "說話": "Speech", "歌曲": "Song",
   "未設定 Gemini key，將使用本機模型。": "No Gemini key: local models will be used.", "去設定": "Open settings", "開始": "Start",
   "建立中…": "Creating…", "上傳中…": "Uploading…",
-  "修改這一句": "Edit line", "原文": "Original", "譯文": "Translation", "開始（秒）": "Start (s)", "結束（秒）": "End (s)",
+  "修改這一句": "Edit line", "插入一句（在目前播放位置）": "Insert a line (at the current time)", "新增一句": "New line", "＋ 插入一句": "+ Insert line", "先開啟一部影片。": "Open a video first.", "譯文留白的話，儲存時會自動翻譯。": "Leave the translation empty to have it translated on save.", "請先輸入原文。": "Type the original text first.", "翻譯失敗。再按一次「儲存」會先不含翻譯存入。": "Translation failed. Press Save again to store the line without it.", "原文": "Original", "譯文": "Translation", "開始（秒）": "Start (s)", "結束（秒）": "End (s)",
   "用目前播放位置": "Use current time", "提早 0.5 秒": "0.5 s earlier", "延後 0.5 秒": "0.5 s later", "▶ 試聽": "▶ Play", "↻ 重新辨識": "↻ Recognize", "↻ 重新翻譯": "↻ Translate", "↻ 重新讀框": "↻ Read box",
   "本機": "Local", "按「儲存」才會套用。": "Nothing changes until you press Save.", "儲存": "Save",
   "處理中…（重新辨識要一點時間）": "Working… (recognition takes a moment)", "處理中…": "Working…", "翻譯中…": "Translating…",
