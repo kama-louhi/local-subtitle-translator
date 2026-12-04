@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>影片字幕翻譯</title>
+<link rel="icon" href="/static/icon.ico">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="app">
+  <!-- ============ LEFT: video ============ -->
+  <section id="left">
+    <div id="videoWrap">
+      <button id="btnCapture" class="pill" title="在畫面上框出文字來辨識和翻譯"><svg viewBox="0 0 24 24"><path d="M3 3h6v2H5v4H3V3zm12 0h6v6h-2V5h-4V3zM3 15h2v4h4v2H3v-6zm16 0h2v6h-6v-2h4v-4zM8 8h8v2h-3v6h-2v-6H8V8z"/></svg>擷取畫面文字</button>
+      <div id="shotMark" hidden></div>
+      <div id="capLayer" hidden>
+        <div id="capRect" hidden></div>
+        <div id="capPanel">
+          <div id="capHint"></div>
+          <div id="capBar" hidden>
+            <button type="button" class="pill accent" data-action="add">辨識並加到畫面文字</button>
+            <button type="button" class="pill accent" data-action="replace">辨識並取代語音文字</button>
+            <button type="button" class="pill" id="capRedo">重新框</button>
+            <button type="button" class="pill" id="capCancel">取消</button>
+          </div>
+        </div>
+      </div>
+      <div id="bezel" aria-hidden="true"><svg viewBox="0 0 24 24"><path id="bezelPath"/></svg></div>
+      <video id="video" playsinline preload="metadata"></video>
+      <div id="videoEmpty">按「＋ 新增」開始</div>
+    </div>
+  </section>
+
+  <!-- ============ RIGHT: transcript ============ -->
+  <section id="right">
+    <header id="rhead">
+      <div id="title">尚未開啟影片</div>
+      <div class="hbtns">
+        <div class="seg" id="rubyMode" title="日文讀音" hidden>
+          <button data-v="hira">假名</button><button data-v="roma">拼音</button><button data-v="none">關</button>
+        </div>
+        <button id="btnAllZh" class="pill" title="顯示全部翻譯（也可以在單句上按右鍵）">翻譯</button>
+        <div class="seg" id="trLang" title="翻譯成中文或英文" hidden><button data-v="zh">中</button><button data-v="en">EN</button></div>
+        <span class="grow"></span>
+        <button id="btnPick" class="hic" title="選取多句刪除"><svg viewBox="0 0 24 24"><path d="M3 5.5 4.4 4l1.6 1.6L9.1 2.5 10.5 4 6 8.5 3 5.5zM3 15.5 4.4 14 6 15.6l3.1-3.1L10.5 14 6 18.5l-3-3zM13 5h8v2h-8V5zm0 10h8v2h-8v-2z"/></svg></button>
+        <button id="btnLib" class="hic" title="片庫"><svg viewBox="0 0 24 24"><path d="M4 6H2v14a2 2 0 0 0 2 2h14v-2H4V6zm16-4H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-8 12.5v-9l6 4.5-6 4.5z"/></svg></button>
+        <button id="btnHelp" class="hic" title="操作手冊"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 17h-2v-2h2v2zm2.1-7.7-.9.9c-.7.7-1.2 1.3-1.2 2.8h-2v-.5c0-1.1.5-2.1 1.2-2.8l1.2-1.3c.4-.4.6-.9.6-1.400a2 2 0 0 0-4 0H8a4 4 0 0 1 8 0c0 .9-.4 1.7-.9 2.3z"/></svg></button>
+        <button id="btnSet" class="hic" title="設定"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.7 7.7 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.3 7.3 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.3 7.3 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.7 7.7 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.3 7.3 0 0 0 1.7 1L11 21h4l.4-2.7a7.3 7.3 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5A3.5 3.5 0 1 1 13 8.5a3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
+        <button id="btnNew" class="pill accent">＋ 新增</button>
+      </div>
+    </header>
+    <div id="tabs">
+      <button data-tab="speech">語音文字</button>
+      <button data-tab="shots">畫面文字 <span id="shotCount"></span></button>
+    </div>
+    <div id="status" hidden>
+      <div id="statusText"></div>
+      <div id="statusBar"><div></div></div>
+      <button id="btnRetry" class="pill" hidden>重試</button>
+    </div>
+    <div id="lyrics"><div class="hint">點字幕跳轉 · 右鍵看翻譯</div></div>
+    <div id="shots" hidden></div>
+    <div id="chooseBar" hidden><span>點要取代的句子</span><button class="pill" id="chooseCancel">取消</button></div>
+    <div id="pickBar" hidden>
+      <span id="pickCount"></span>
+      <button class="pill" id="pickCancel">取消</button>
+      <button class="pill danger" id="pickDelete">刪除所選</button>
+    </div>
+    <button id="btnSync" hidden>回到目前位置</button>
+  </section>
+
+  <!-- ============ BOTTOM: player controls ============ -->
+    <div id="controls">
+      <div id="seek">
+        <div id="seekBuf"></div>
+        <div id="seekFill"></div>
+        <div id="seekKnob"></div>
+      </div>
+      <div id="ctrlRow">
+        <div class="grp">
+          <button id="btnBack" class="ic" title="回放 5 秒 (←)">
+            <svg viewBox="0 0 24 24"><path d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/><text x="12" y="16.5" text-anchor="middle" font-size="7" font-weight="700">5</text></svg>
+          </button>
+          <button id="btnPlay" class="ic big" title="播放 / 暫停 (空白鍵)">
+            <svg viewBox="0 0 24 24"><path id="playPath"/></svg>
+          </button>
+          <button id="btnFwd" class="ic" title="快進 5 秒 (→)">
+            <svg viewBox="0 0 24 24"><path d="M12 5V2l5 4-5 4V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z"/><text x="12" y="16.5" text-anchor="middle" font-size="7" font-weight="700">5</text></svg>
+          </button>
+          <span id="time">0:00 / 0:00</span>
+        </div>
+        <div class="grp">
+          <div id="speedBox">
+            <div id="speedMenu" role="menu" aria-label="播放速度">
+              <button type="button" data-rate="4">4×</button>
+              <button type="button" data-rate="2">2×</button>
+              <button type="button" data-rate="1">1×（正常）</button>
+              <button type="button" data-rate="0.5">0.5×</button>
+              <button type="button" data-rate="0.25">0.25×</button>
+            </div>
+            <button id="btnSpeed" class="pill" title="播放速度（S：1× / 2× 切換）" aria-haspopup="menu"><span class="roll"><span id="speedLabel">1×</span></span></button>
+          </div>
+          <button id="btnSingle" class="pill" title="點字幕時：只播該句 / 繼續播放">只播該句</button>
+          <button id="btnMute" class="ic" title="靜音 (M)">
+            <svg viewBox="0 0 24 24"><path id="volPath" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
+          </button>
+          <input id="vol" type="range" min="0" max="1" step="0.05" value="1">
+          <button id="btnFull" class="ic" title="全螢幕 (F)">
+            <svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+</div>
+
+<!-- ============ dialogs ============ -->
+<dialog id="dlgNew">
+  <form method="dialog" id="formNew">
+    <h2>新增影片</h2>
+    <label>YouTube 網址或檔案路徑
+      <input id="inSource" placeholder="https://www.youtube.com/watch?v=…" autocomplete="off">
+    </label>
+    <label>或選擇檔案
+      <input id="inFile" type="file" accept="video/*,audio/*,.mkv,.ts,.flv">
+    </label>
+    <label>影片語言
+      <select id="inLang"><option value="auto">自動偵測</option><option value="ja">日文</option><option value="en">英文</option></select>
+    </label>
+    <label>翻譯成
+      <select id="inTarget"><option value="zh">繁體中文</option><option value="en">English</option></select>
+    </label>
+    <label class="check"><input type="checkbox" id="inSubs" checked> 有原生字幕就直接用</label>
+    <p class="note warn" id="noKeyWarn" hidden>未設定 Gemini key，將使用本機模型。<a href="#" id="goSettings">去設定</a></p>
+    <div class="actions">
+      <button value="cancel" class="pill">取消</button>
+      <button id="btnCreate" value="ok" class="pill accent">開始</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgLine">
+  <form id="formLine">
+    <h2>修改這一句</h2>
+    <label>原文<textarea id="edText" rows="2"></textarea></label>
+    <label>譯文<textarea id="edZh" rows="2"></textarea></label>
+    <div class="times">
+      <div class="time"><label>開始（秒）<input id="edStart" type="number" step="any" min="0"></label>
+        <div class="nudge" data-for="edStart"><button type="button" data-d="-0.5">−0.5</button><button type="button" data-d="0.5">+0.5</button><button type="button" data-now>＝目前播放位置</button></div></div>
+      <div class="time"><label>結束（秒）<input id="edEnd" type="number" step="any" min="0"></label>
+        <div class="nudge" data-for="edEnd"><button type="button" data-d="-0.5">−0.5</button><button type="button" data-d="0.5">+0.5</button><button type="button" data-now>＝目前播放位置</button></div></div>
+    </div>
+    <div class="redo"><button type="button" class="pill" id="edPlay">▶ 試聽這段</button></div>
+    <div class="redo"><span>重新辨識＋翻譯</span>
+      <button type="button" class="pill" data-mode="asr" data-engine="local">本機</button>
+      <button type="button" class="pill" data-mode="asr" data-engine="gemini">Google Gemini</button>
+    </div>
+    <div class="redo"><span>只重新翻譯</span>
+      <button type="button" class="pill" data-mode="translate" data-engine="local">本機</button>
+      <button type="button" class="pill" data-mode="translate" data-engine="gemini">Google Gemini</button>
+    </div>
+    <p class="note" id="edMsg">按「儲存」才會套用。</p>
+    <div class="actions">
+      <button type="button" class="pill danger" id="edDelete">刪除這句</button>
+      <span class="grow"></span>
+      <button type="button" class="pill" id="edCancel">取消</button>
+      <button class="pill accent" id="edSave">儲存</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgShot">
+  <form id="formShot">
+    <h2>修改畫面文字</h2>
+    <label>原文<textarea id="shText" rows="3"></textarea></label>
+    <label>譯文<textarea id="shZh" rows="3"></textarea></label>
+    <label>時間（秒）<input id="shTime" type="number" step="any" min="0"></label>
+    <div class="redo"><span>重新讀這個框</span>
+      <button type="button" class="pill" data-mode="ocr" data-engine="local">本機</button>
+      <button type="button" class="pill" data-mode="ocr" data-engine="gemini">Google Gemini</button>
+    </div>
+    <div class="redo"><span>只重新翻譯</span>
+      <button type="button" class="pill" data-mode="translate" data-engine="local">本機</button>
+      <button type="button" class="pill" data-mode="translate" data-engine="gemini">Google Gemini</button>
+    </div>
+    <p class="note" id="shMsg"></p>
+    <div class="actions">
+      <button type="button" class="pill" id="shCancel">取消</button>
+      <button class="pill accent">儲存</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgReplace">
+  <form id="formReplace">
+    <h2>取代語音文字</h2>
+    <label>新的原文<textarea id="rpText" rows="2"></textarea></label>
+    <label>新的譯文<textarea id="rpZh" rows="2"></textarea></label>
+    <div class="way">
+      <h3>方法一：點選句子</h3>
+      <button type="button" class="pill accent" id="rpPick">去點選句子</button>
+    </div>
+    <div class="way">
+      <h3>方法二：指定時間（秒）</h3>
+      <div class="times">
+        <label>開始<input id="rpStart" type="number" step="any" min="0"></label>
+        <label>結束<input id="rpEnd" type="number" step="any" min="0"></label>
+      </div>
+      <p id="rpAffect"></p>
+      <button class="pill accent">取代這段時間</button>
+    </div>
+    <p class="note" id="rpMsg"></p>
+    <div class="actions"><button type="button" class="pill" id="rpCancel">取消</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgHelp">
+  <h2>操作手冊</h2>
+  <div id="helpBody">
+    <nav id="helpNav"></nav>
+    <div>
+      <div id="demo" aria-hidden="true"></div>
+      <ol id="helpSteps"></ol>
+    </div>
+  </div>
+  <div class="actions">
+    <button type="button" class="pill" id="helpPause">❚❚ 暫停</button>
+    <button type="button" class="pill" id="helpNext">下一個主題</button>
+    <button type="button" class="pill accent" id="helpClose">關閉</button>
+  </div>
+</dialog>
+
+<dialog id="dlgSet">
+  <form id="formSet">
+    <h2>設定</h2>
+    <div class="row"><span>介面語言 / Language</span>
+      <div class="seg" id="uiLang"><button type="button" data-v="zh">中文</button><button type="button" data-v="en">English</button></div>
+    </div>
+    <label>辨識與翻譯
+      <select id="inEngine">
+        <option value="auto">Gemini（品質較好，需要 key）</option>
+        <option value="local">本機（免費、離線）</option>
+      </select>
+    </label>
+    <label>畫面文字擷取
+      <select id="inOcr">
+        <option value="local">本機</option>
+        <option value="gemini">Gemini（需要 key）</option>
+      </select>
+    </label>
+    <label>Gemini API key
+      <input id="inKey" type="password" placeholder="貼上 key" autocomplete="off">
+    </label>
+    <p class="note" id="keyState"></p>
+    <p class="links">
+      <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">申請 key / 設定付費 ↗</a>
+      <a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noopener">價格 ↗</a>
+    </p>
+    <details id="dirBox">
+      <summary>儲存位置</summary>
+      <label>影片與字幕
+        <span class="pathrow"><input id="inDataDir" type="text" autocomplete="off" spellcheck="false"><button type="button" class="pill" data-pick="inDataDir">瀏覽…</button></span>
+      </label>
+      <label class="check"><input id="inMove" type="checkbox" checked> 一起搬移現有影片</label>
+      <label>模型
+        <span class="pathrow"><input id="inModelDir" type="text" autocomplete="off" spellcheck="false" placeholder="系統預設"><button type="button" class="pill" data-pick="inModelDir">瀏覽…</button></span>
+      </label>
+      <p class="note">更換模型位置會重新下載（數 GB），重開程式後完全生效。</p>
+      <p class="note warn" id="dirState" hidden></p>
+    </details>
+    <div class="actions">
+      <button type="button" class="pill" onclick="dlgSet.close()">取消</button>
+      <button id="btnSaveSet" class="pill accent">儲存</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgLib">
+  <h2>片庫</h2>
+  <div id="libList"></div>
+  <div class="actions"><button class="pill" onclick="dlgLib.close()">關閉</button></div>
+</dialog>
+
+<script src="/static/i18n.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/shots.js"></script>
+<script src="/static/help.js"></script>
+</body>
+</html>

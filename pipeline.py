@@ -1,0 +1,893 @@
+"""Processing pipeline: get media -> Whisper transcription -> readings -> local LLM translation."""
+import difflib
+import gc
+import glob
+import html
+import json
+import os
+import re
+import shutil
+import site
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import requests
+
+import paths
+import progress
+import storage
+import textfx
+
+ROOT = paths.HOME
+DATA, DATA_WARNING = storage.startup_data_dir()  # changed at runtime by set_data_dir()
+
+BROWSER_EXT = {".mp4", ".webm", ".m4v", ".mov", ".mp3", ".m4a", ".ogg", ".wav"}
+
+WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
+# Empty = choose automatically from free VRAM (8b needs ~6 GB, otherwise use 4b)
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "")
+MODEL_BIG, MODEL_SMALL = "qwen3:8b", "qwen3:4b"
+
+
+def free_vram_mb():
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=5).stdout
+        return int(out.strip().splitlines()[0])
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def loaded_model():
+    """A translation model Ollama already has in memory (using it avoids a ~9 s reload), or None."""
+    try:
+        names = [m["name"] for m in requests.get(f"{OLLAMA_URL}/api/ps", timeout=5).json().get("models", [])]
+    except Exception:  # noqa: BLE001
+        return None
+    want = [OLLAMA_MODEL] if OLLAMA_MODEL else [MODEL_BIG, MODEL_SMALL]
+    return next((m for m in want if m in names), None)
+
+
+def pick_model():
+    if OLLAMA_MODEL:
+        return OLLAMA_MODEL
+    try:  # unload whatever Ollama holds so the measurement is honest
+        for m in requests.get(f"{OLLAMA_URL}/api/ps", timeout=5).json().get("models", []):
+            requests.post(f"{OLLAMA_URL}/api/generate", json={"model": m["name"], "keep_alive": 0}, timeout=30)
+        time.sleep(1.5)
+    except Exception:  # noqa: BLE001
+        pass
+    return MODEL_BIG if free_vram_mb() >= 6300 else MODEL_SMALL
+
+
+# ---------------------------------------------------------------- CUDA DLLs (Windows)
+def _register_cuda_dlls():
+    roots = [sys._MEIPASS] if getattr(sys, "frozen", False) else site.getsitepackages()
+    for sp in roots:
+        for d in glob.glob(os.path.join(sp, "nvidia", "*", "bin")):
+            try:
+                os.add_dll_directory(d)
+            except (OSError, AttributeError):
+                pass
+            os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+
+
+_register_cuda_dlls()
+
+
+def ffmpeg_exe():
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    import imageio_ffmpeg
+    return imageio_ffmpeg.get_ffmpeg_exe()
+
+
+def ffmpeg_dir():
+    """yt-dlp wants a folder containing a binary literally named ffmpeg(.exe)."""
+    exe = ffmpeg_exe()
+    if Path(exe).stem.lower() == "ffmpeg":
+        return str(Path(exe).parent)
+    tools = ROOT / "tools"
+    tools.mkdir(exist_ok=True)
+    target = tools / "ffmpeg.exe"
+    if not target.exists():
+        shutil.copy(exe, target)
+    return str(tools)
+
+
+# ---------------------------------------------------------------- job storage
+_lock = threading.Lock()
+
+
+def job_dir(job_id):
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", job_id):  # never let an id walk out of the data folder
+        raise ValueError("影片編號不正確")
+    return DATA / job_id
+
+
+def load_job(job_id):
+    p = job_dir(job_id) / "job.json"
+    if not p.exists():
+        return None
+    with _lock:
+        job = json.loads(p.read_text(encoding="utf-8"))
+    media = job.get("media")
+    if media and not os.path.exists(media):  # the folder was moved by hand: look next to job.json
+        local = p.parent / os.path.basename(media)
+        if local.exists():
+            job["media"] = str(local)
+    return job
+
+
+def save_job(job):
+    progress.track(job)
+    d = job_dir(job["id"])
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / "job.json.tmp"
+    with _lock:
+        tmp.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, d / "job.json")
+
+
+def list_jobs():
+    out = []
+    for p in DATA.glob("*/job.json"):
+        try:
+            j = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        out.append({k: j.get(k) for k in ("id", "title", "status", "stage", "progress", "overall", "created", "lang", "message")})
+    out.sort(key=lambda j: j.get("created") or 0, reverse=True)
+    for j in out:
+        _queue_msg(j)
+    return out
+
+
+def _queue_msg(j):
+    if j.get("status") == "queued":
+        n = queue_ahead(j["id"])
+        if n:
+            j["message"] = f"前面還有 {n} 部影片在處理"
+
+
+def set_stage(job, stage, progress=0.0, message=""):
+    job["stage"] = stage
+    job["progress"] = progress
+    job["message"] = message
+    save_job(job)
+
+
+# ---------------------------------------------------------------- step 1: media
+def _download_share(info, done):
+    """Position in the whole download: the picture (big) comes first, then the sound (small)."""
+    video, audio = info.get("vcodec") not in (None, "none"), info.get("acodec") not in (None, "none")
+    if video and not audio:
+        return done * 0.85
+    if audio and not video:
+        return 0.85 + done * 0.15
+    return done
+
+
+def _convert(job, args, out):
+    """Run ffmpeg and report how far through the file it is. -> True on success."""
+    probe = subprocess.run([ffmpeg_exe(), "-hide_banner", "-i", args[0]], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace").stderr
+    m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", probe)
+    total = int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) if m else 0
+    cmd = [ffmpeg_exe(), "-y", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-i", *args, str(out)]
+    last = 0.0
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace") as p:
+        for line in p.stdout:
+            key, _, value = line.strip().partition("=")
+            if key == "out_time_us" and value.isdigit() and total and time.time() - last > 0.5:
+                last = time.time()
+                job["progress"] = min(int(value) / 1e6 / total, 1.0)
+                save_job(job)
+    return p.returncode == 0
+
+def acquire_media(job):
+    src = job["source"].strip().strip('"')
+    d = job_dir(job["id"])
+    if re.match(r"^https?://", src):
+        set_stage(job, "download", 0, "下載影片中…")
+        import yt_dlp
+
+        last = [0.0]
+
+        def hook(s):
+            if s.get("status") == "downloading":
+                total = s.get("total_bytes") or s.get("total_bytes_estimate") or 0
+                if total and time.time() - last[0] > 0.4:
+                    last[0] = time.time()
+                    job["progress"] = _download_share(s.get("info_dict") or {}, s.get("downloaded_bytes", 0) / total)
+                    save_job(job)
+
+        opts = {
+            "format": "bv*[vcodec^=avc1][height<=1080]+ba[ext=m4a]/bv*[height<=1080]+ba/b",
+            "merge_output_format": "mp4",
+            "outtmpl": str(d / "media.%(ext)s"),
+            "ffmpeg_location": ffmpeg_dir(),
+            "noplaylist": True,
+            "quiet": True,
+            "no_warnings": True,
+            "progress_hooks": [hook],
+        }
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(src, download=True)
+        if info.get("is_live"):
+            raise RuntimeError("這是正在進行中的直播，請等直播結束、有存檔後再處理。")
+        job["title"] = info.get("title") or job["title"]
+        files = [f for f in d.glob("media.*") if f.suffix not in (".part", ".ytdl")]
+        if not files:
+            raise RuntimeError("下載失敗，找不到影片檔。")
+        media = files[0]
+    else:
+        p = Path(src) if src else None
+        uploaded = list(d.glob("upload.*"))
+        if uploaded:
+            p = uploaded[0]
+        if not p or not p.exists():
+            raise RuntimeError(f"找不到檔案：{src}")
+        if job.get("title") in (None, "", job["source"]):  # typed path: show the file name instead
+            job["title"] = p.stem
+        media = p
+
+    if media.suffix.lower() not in BROWSER_EXT:
+        set_stage(job, "remux", 0, "轉換成瀏覽器可播放的格式…")
+        out = d / "media.mp4"
+        tail = ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
+        if not _convert(job, [str(media), "-map", "0:v:0?", "-map", "0:a:0?", "-c:v", "copy", *tail], out):
+            # video codec not mp4-friendly: re-encode
+            if not _convert(job, [str(media), "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", *tail], out):
+                raise RuntimeError("影片格式轉換失敗。")
+        media = out
+    job["media"] = str(media)
+    save_job(job)
+
+
+# ---------------------------------------------------------------- step 2a: subtitles provided with the video
+def _pick_sub_lang(subs, want, video_lang):
+    """Key of an uploader-provided subtitle track in the spoken language (ja / en), or None."""
+    base = (want if want in ("ja", "en") else (video_lang or "")).split("-")[0]
+    for b in ([base] if base else ["ja", "en"]):
+        if b not in ("ja", "en"):
+            continue
+        keys = [k for k in subs if k == b or k.startswith(b + "-")]
+        if keys:
+            return b if b in keys else keys[0]
+    return None
+
+
+def _parse_json3(raw):
+    out = []
+    for e in json.loads(raw).get("events", []):
+        text = "".join(x.get("utf8", "") for x in e.get("segs") or [])
+        if text.strip() and "tStartMs" in e:
+            a = e["tStartMs"] / 1000
+            out.append((a, a + e.get("dDurationMs", 2000) / 1000, text))
+    return out
+
+
+def _parse_vtt(raw):
+    def sec(t):
+        v = 0.0
+        for part in t.replace(",", ".").split(":"):
+            v = v * 60 + float(part)
+        return v
+
+    out = []
+    for block in re.split(r"\n\s*\n", raw.replace("\r", "")):
+        lines = block.split("\n")
+        for i, line in enumerate(lines):
+            m = re.match(r"\s*([\d:.,]+)\s*-->\s*([\d:.,]+)", line)
+            if m:
+                text = "\n".join(lines[i + 1:])
+                if text.strip():
+                    out.append((sec(m[1]), sec(m[2]), text))
+                break
+    return out
+
+
+def _to_segments(cues, lang):
+    segs = []
+    for a, b, text in sorted(cues, key=lambda c: c[0]):
+        text = html.unescape(re.sub(r"<[^>]+>", "", text)).replace("​", "")
+        parts = [p.strip() for p in text.split("\n") if p.strip()]
+        text = ("" if lang == "ja" else " ").join(parts)
+        if not text:
+            continue
+        if segs and segs[-1]["end"] > a:  # overlapping cues
+            segs[-1]["end"] = max(segs[-1]["start"] + 0.3, a)
+        seg = {"id": len(segs), "start": round(a, 2), "end": round(b, 2), "text": text}
+        if lang == "ja":
+            seg["words"] = readings(text)
+        segs.append(seg)
+    return segs
+
+
+def fetch_subtitles(job):
+    """Use subtitles the uploader provided (not YouTube's auto captions). True if segments were filled."""
+    job["subs"] = ""
+    src = job["source"].strip().strip('"')
+    if not job.get("use_subs", True) or not re.match(r"^https?://", src):
+        return False
+    set_stage(job, "subs", 0, "檢查影片有沒有原生字幕…")
+    try:
+        import yt_dlp
+        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True}) as ydl:
+            info = ydl.extract_info(src, download=False)
+            subs = {k: v for k, v in (info.get("subtitles") or {}).items() if k != "live_chat"}
+            key = _pick_sub_lang(subs, job.get("lang_pref"), info.get("language"))
+            if not key:
+                return False
+            tracks = {t.get("ext"): t["url"] for t in subs[key] if t.get("url")}
+            ext = "json3" if "json3" in tracks else "vtt"
+            if ext not in tracks:
+                return False
+            raw = ydl.urlopen(tracks[ext]).read().decode("utf-8")
+        lang = key.split("-")[0]
+        segs = _to_segments(_parse_json3(raw) if ext == "json3" else _parse_vtt(raw), lang)
+    except Exception as e:  # noqa: BLE001  (subtitles are optional: fall back to Whisper)
+        print("[subs] unavailable:", e)
+        return False
+    if not segs:
+        return False
+    job.update(lang=lang, segments=segs, subs=key, duration=info.get("duration"))
+    save_job(job)
+    return True
+
+
+# ---------------------------------------------------------------- step 2b: transcribe
+def _load_whisper():
+    from faster_whisper import WhisperModel
+    try:
+        return WhisperModel(WHISPER_MODEL, device="cuda", compute_type="float16",
+                            download_root=storage.whisper_root()), "GPU"
+    except Exception as e:  # noqa: BLE001
+        print("[whisper] CUDA unavailable, falling back to CPU:", e)
+        return WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8",
+                            download_root=storage.whisper_root()), "CPU"
+
+
+def transcribe(job):
+    set_stage(job, "transcribe", 0, "載入語音辨識模型…（第一次會下載約 1.6 GB）")
+    model, dev = _load_whisper()
+    lang = job.get("lang_pref")
+    lang = None if lang in (None, "", "auto") else lang
+    segments, info = model.transcribe(
+        job["media"],
+        language=lang,
+        vad_filter=True,
+        vad_parameters={"min_silence_duration_ms": 500},
+        condition_on_previous_text=False,
+        beam_size=5,
+    )
+    job["lang"] = info.language
+    job["duration"] = info.duration
+    job["segments"] = []
+    set_stage(job, "transcribe", 0, f"辨識語音中（{dev}）…")
+    last_save = time.time()
+    for s in segments:
+        text = s.text.strip()
+        if not text:
+            continue
+        seg = {"id": len(job["segments"]), "start": round(s.start, 2), "end": round(s.end, 2), "text": text}
+        if job["lang"] == "ja":
+            seg["words"] = readings(text)
+        job["segments"].append(seg)
+        job["progress"] = min(s.end / max(info.duration, 1), 1.0)
+        if time.time() - last_save > 1.0:
+            last_save = time.time()
+            save_job(job)
+    save_job(job)
+    del model
+    gc.collect()
+
+
+# ---------------------------------------------------------------- readings (furigana / romaji)
+_kks = None
+_KANJI = re.compile(r"[一-鿿㐀-䶿々〆ヶ]")
+_JP = re.compile(r"[぀-ヿ一-鿿㐀-䶿々〆ヶー]")
+
+
+def readings(text):
+    """Split into words: {o: original, h: hiragana, r: romaji, k: has kanji, j: is japanese}."""
+    global _kks
+    if _kks is None:
+        import pykakasi
+        _kks = pykakasi.kakasi()
+    out = []
+    for it in _kks.convert(text):
+        o = it["orig"]
+        if not o:
+            continue
+        if o.startswith("今日は") and it["hira"].startswith("こんにちは"):  # pykakasi misreads 今日は as a greeting
+            out.append({"o": "今日", "h": "きょう", "r": "kyou", "k": 1})
+            out.append({"o": "は", "h": "は", "r": "wa"})
+            rest = o[3:]
+            if rest:
+                out.extend(readings(rest))
+            continue
+        w = {"o": o}
+        if _JP.search(o):
+            w["h"] = it["hira"]
+            w["r"] = it["hepburn"]
+            if _KANJI.search(o):
+                w["k"] = 1
+        out.append(w)
+    return out
+
+
+# ---------------------------------------------------------------- step 3: translate
+def _ensure_ollama_model(job, model):
+    try:
+        tags = requests.get(f"{OLLAMA_URL}/api/tags", timeout=5).json()
+    except Exception:
+        raise RuntimeError("連不到 Ollama。請確認 Ollama 有在執行（重新執行 start.bat 會自動啟動）。")
+    names = {m["name"] for m in tags.get("models", [])}
+    if model in names or f"{model}:latest" in names:
+        return
+    set_stage(job, "model", 0, f"下載翻譯模型 {model}…")
+    with requests.post(f"{OLLAMA_URL}/api/pull", json={"name": model}, stream=True, timeout=None) as r:
+        for line in r.iter_lines():
+            if not line:
+                continue
+            m = json.loads(line)
+            if m.get("total"):
+                job["progress"] = m.get("completed", 0) / m["total"]
+                save_job(job)
+
+
+_cc = None
+
+
+def to_trad(s):
+    global _cc
+    if _cc is None:
+        import opencc
+        _cc = opencc.OpenCC("s2twp")
+    return _cc.convert(s)
+
+
+SCHEMA = {"type": "object", "required": ["t"], "properties": {"t": {"type": "array", "items": {
+    "type": "object", "required": ["id", "src", "zh"],
+    # src is echoed back so a translation that slid onto the wrong id can be detected
+    "properties": {"id": {"type": "integer"}, "src": {"type": "string"}, "zh": {"type": "string"}}}}}}
+
+
+def _same_line(a, b):
+    norm = lambda t: re.sub(r"\W+", "", t).lower()
+    return difflib.SequenceMatcher(None, norm(a), norm(b)).ratio() >= 0.8
+
+
+def _chat(model, messages, fmt=None, max_tokens=200, on_text=None):
+    body = {
+        "model": model,
+        "messages": messages,
+        "stream": False,
+        "think": False,
+        "keep_alive": "5m",
+        # num_predict caps runaway generation (small models sometimes loop forever)
+        "options": {"temperature": 0.2, "num_ctx": 4096, "num_predict": max_tokens, "repeat_penalty": 1.1},
+    }
+    if fmt:
+        body["format"] = fmt
+    if not on_text:
+        r = requests.post(f"{OLLAMA_URL}/api/chat", json=body, timeout=240)
+        r.raise_for_status()
+        return r.json()["message"]["content"]
+    body["stream"] = True
+    text = ""
+    with requests.post(f"{OLLAMA_URL}/api/chat", json=body, timeout=240, stream=True) as r:
+        r.raise_for_status()
+        for line in r.iter_lines():
+            if line:
+                part = json.loads(line)
+                if part.get("error"):
+                    raise RuntimeError(part["error"])
+                text += part.get("message", {}).get("content", "")
+                on_text(text)
+    return text
+
+
+_KANA = re.compile(r"[぀-ゟ゠-ヺ]")
+
+
+_CJK = re.compile(r"[぀-ヿ一-鿿]")
+
+
+def target_of(job):
+    """Language to translate into: "zh" (Traditional Chinese, Taiwan) or "en"."""
+    return "en" if job.get("target") == "en" else "zh"
+
+
+def finish(src, out, target):
+    """Last touches on a translation: Taiwan wording for Chinese, laughter marks for both."""
+    return textfx.with_www(src, to_trad(out) if target == "zh" else out.strip(), target)
+
+
+def _good(out, src, target="zh"):
+    """Reject empty output and output that is still Japanese (small models sometimes echo the input)."""
+    if not out or not out.strip():
+        return False
+    if target == "en":
+        return len(_CJK.findall(out)) <= 1
+    if _KANA.search(src) and len(_KANA.findall(out)) > 1:
+        return False
+    return True
+
+
+
+def _translate_one(model, src_name, text, target="zh"):
+    if target == "en":
+        msgs = [
+            {"role": "system", "content": f"You are a subtitle translator. Translate the {src_name} line into natural, "
+                                          "colloquial English and put it in the JSON field en. No Japanese or Chinese in en."},
+            {"role": "user", "content": "最強にかっこいい /no_think"}, {"role": "assistant", "content": '{"en": "Super cool"}'},
+            {"role": "user", "content": "ちょっと待って /no_think"}, {"role": "assistant", "content": '{"en": "Wait a sec"}'},
+            {"role": "user", "content": text + " /no_think"},
+        ]
+        return _ask_one(model, msgs, "en", text, target)
+    lang = "日文" if src_name == "Japanese" else "英文"
+    msgs = [
+        {"role": "system", "content": f"你是字幕翻譯。把{lang}台詞翻成自然口語的台灣繁體中文，放在 JSON 的 zh 欄位。zh 裡不可以有日文假名。"},
+        {"role": "user", "content": "最強にかっこいい /no_think"}, {"role": "assistant", "content": '{"zh": "超級帥的"}'},
+        {"role": "user", "content": "ちょっと待って /no_think"}, {"role": "assistant", "content": '{"zh": "等一下"}'},
+        {"role": "user", "content": text + " /no_think"},
+    ]
+    return _ask_one(model, msgs, "zh", text, target)
+
+
+def _ask_one(model, msgs, field, text, target):
+    schema = {"type": "object", "required": [field], "properties": {field: {"type": "string"}}}
+    for _ in range(2):
+        try:
+            out = str(json.loads(_chat(model, msgs, fmt=schema, max_tokens=120)).get(field, "")).strip()
+        except Exception:  # noqa: BLE001
+            continue
+        if _good(out, text, target):
+            return out
+    return ""
+
+
+def translate(job):
+    segs = job.get("segments") or []
+    if not segs:
+        return
+    target = target_of(job)
+    if target == "en" and job.get("lang") == "en":  # already English: nothing to translate
+        for s in segs:
+            s.setdefault("zh", s["text"])
+        save_job(job)
+        return
+    model = pick_model()
+    _ensure_ollama_model(job, model)
+    src_name = {"ja": "Japanese", "en": "English"}.get(job.get("lang"), "the source language")
+    system = (
+        f"You are a professional subtitle translator. Translate {src_name} subtitle lines into natural, "
+        "colloquial Traditional Chinese as used in Taiwan (台灣繁體中文). Keep names consistent, keep the "
+        "speaker's tone, translate slang naturally. Content is often YouTube / VTuber streams: "
+        "スパチャ・スーパーチャット = SC（斗內）, 配信 = 直播, 草 = 笑死. "
+        "Keep laughter in the translation (あはは = 啊哈哈, ふふ = 呵呵) and keep www / (笑) where the original has them. "
+        "Translate every line fully, never drop content. Every input id must appear in the output exactly once. "
+        "The zh field must be Chinese — never copy the original text, never leave Japanese kana in zh. "
+        "In each item, src is an exact copy of the text with that id, and zh is the translation of that src only. "
+        'Reply ONLY with JSON: {"t": [{"id": <id>, "src": "<original>", "zh": "<translation>"}, ...]}\n'
+        'Example input: [{"id": 7, "text": "ちょっと待って"}, {"id": 8, "text": "最強にかっこいい"}]\n'
+        'Example output: {"t": [{"id": 7, "src": "ちょっと待って", "zh": "等一下"}, {"id": 8, "src": "最強にかっこいい", "zh": "超級帥的"}]}'
+    )
+    if target == "en":
+        system = (
+            f"You are a professional subtitle translator. Translate {src_name} subtitle lines into natural, "
+            "colloquial English. Keep names consistent, keep the speaker's tone, translate slang naturally. Content is "
+            "often YouTube / VTuber streams: スパチャ = superchat, 配信 = stream, 草 / www = lol. Keep laughter. "
+            "Translate every line fully, never drop content. Every input id must appear in the output exactly once. "
+            "The en field must be English only. In each item, src is an exact copy of the text with that id, and en is "
+            'the translation of that src only. Reply ONLY with JSON: {"t": [{"id": <id>, "src": "<original>", "en": "<translation>"}, ...]}\n'
+            'Example input: [{"id": 7, "text": "ちょっと待って"}]\nExample output: {"t": [{"id": 7, "src": "ちょっと待って", "en": "Wait a sec"}]}'
+        )
+    schema = json.loads(json.dumps(SCHEMA).replace('"zh"', f'"{target}"'))
+    into = "English" if target == "en" else "Traditional Chinese"
+    tip = "" if model == MODEL_BIG or OLLAMA_MODEL else "（顯示卡記憶體不足，改用較小的 4B 模型；關掉遊戲可用 8B）"
+    done = sum("zh" in s for s in segs)
+    set_stage(job, "translate", done / len(segs), f"翻譯中 {done}/{len(segs)} 句（{model}）{tip}")
+    batch = 15
+    for i in range(0, len(segs), batch):
+        chunk = segs[i:i + batch]
+        if all("zh" in c for c in chunk):  # resumed job: already done
+            continue
+        context = segs[max(0, i - 4):i]
+        user = ""
+        if context:
+            user += "Previous lines (context only, do NOT translate):\n" + "\n".join(c["text"] for c in context) + "\n\n"
+        user += f"Translate these lines into {into}:\n" + json.dumps([{"id": c["id"], "text": c["text"]} for c in chunk], ensure_ascii=False)
+        user += " /no_think"
+        got = {}
+        shown = [0.0, 0]  # last save time, lines of this batch reported so far
+
+        def report(count):
+            shown[1] = max(shown[1], min(count, len(chunk)))
+            job["progress"] = (i + shown[1]) / len(segs)
+            job["message"] = f"翻譯中 {i + shown[1]}/{len(segs)} 句（{model}）"
+
+        def on_text(answer):
+            done = answer.count("}") - (1 if answer.rstrip().endswith("]}") else 0)  # finished items so far
+            if done > shown[1] and time.time() - shown[0] > 0.3:
+                shown[0] = time.time()
+                report(done)
+                save_job(job)
+
+        try:
+            data = json.loads(_chat(model, [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                                   fmt=schema, max_tokens=200 * len(chunk) + 100, on_text=on_text))
+            texts = {c["id"]: c["text"] for c in chunk}
+            for item in data.get("t", []):
+                if (isinstance(item, dict) and item.get(target) and item.get("id") in texts
+                        and _same_line(str(item.get("src", "")), texts[item["id"]])):
+                    got[int(item["id"])] = str(item[target]).strip()
+        except Exception as e:  # noqa: BLE001
+            print("[translate] batch failed, falling back to single lines:", e)
+        for k, c in enumerate(chunk):
+            if "zh" in c:  # keep what is already there (e.g. edited by the user)
+                continue
+            zh = textfx.laugh(c["text"], target) or got.get(c["id"])
+            if not _good(zh, c["text"], target):
+                zh = _translate_one(model, src_name, c["text"], target) or zh or ""
+            c["zh"] = finish(c["text"], zh, target)
+            report(k + 1)
+            save_job(job)
+
+
+# ---------------------------------------------------------------- redo a single line
+_gpu = threading.Lock()  # one heavy task at a time (worker job or single-line redo)
+
+
+class Busy(RuntimeError):
+    pass
+
+
+def _whisper_clip(job, start, end):
+    """Re-recognize one stretch of audio. VAD is off so speech over music is not skipped."""
+    wav = job_dir(job["id"]) / "line.wav"
+    a = max(0.0, start - 0.2)
+    subprocess.run([ffmpeg_exe(), "-y", "-loglevel", "error", "-ss", f"{a:.2f}", "-t", f"{end - a + 0.2:.2f}",
+                    "-i", job["media"], "-vn", "-ac", "1", "-ar", "16000", str(wav)], capture_output=True, check=True)
+    if free_vram_mb() < 2500:  # Whisper needs about 2 GB: only then unload the translation model
+        pick_model()
+    model, _ = _load_whisper()
+    try:
+        segments, _info = model.transcribe(str(wav), language=job.get("lang"), vad_filter=False,
+                                           condition_on_previous_text=False, beam_size=5)
+        joiner = "" if job.get("lang") == "ja" else " "
+        return joiner.join(s.text.strip() for s in segments).strip()
+    finally:
+        del model
+        gc.collect()
+        wav.unlink(missing_ok=True)
+
+
+def translate_text(job, text):
+    target = target_of(job)
+    if target == "en" and not _CJK.search(text):
+        return text
+    zh = textfx.laugh(text, target)
+    if not zh:
+        model = loaded_model()
+        if not model:
+            model = pick_model()
+            _ensure_ollama_model(job, model)
+        src_name = {"ja": "Japanese", "en": "English"}.get(job.get("lang"), "the source language")
+        zh = _translate_one(model, src_name, text, target)
+    return finish(text, zh, target) if zh else ""
+
+
+def redo_line(job, mode, engine, start, end, text):
+    """Suggest new text / translation for one line. Nothing is saved: the user reviews it first.
+
+    mode: 'asr' (listen again) or 'translate' (translate the given text)."""
+    if not _gpu.acquire(blocking=False):
+        raise Busy("正在處理其他影片，等它跑完再試。")
+    try:
+        if engine == "gemini":
+            import gemini
+            if mode == "asr":
+                text, zh = gemini.redo_audio(job, ffmpeg_exe(), job_dir(job["id"]), start, end)
+            else:
+                zh = gemini.redo_text(job, text)
+            return {"text": text, "zh": finish(text, zh, target_of(job))}
+        if mode == "asr":
+            text = _whisper_clip(job, start, end)
+            if not text:
+                raise RuntimeError("這段聽不到可辨識的聲音，可以把時間範圍拉寬再試。")
+        return {"text": text, "zh": translate_text(job, text)}
+    finally:
+        _gpu.release()
+
+
+def save_line(job, index, start, end, text, zh):
+    segs = job["segments"]
+    seg = segs[index]
+    if text != seg["text"]:
+        seg.pop("alt", None)  # translations into the other language belong to the old wording
+    seg.update(start=round(start, 2), end=round(end, 2), text=text, zh=zh, asr=text, g=1, edited=1)
+    if job.get("lang") == "ja":
+        seg["words"] = readings(text)
+    segs.sort(key=lambda s: s["start"])
+    for i, s in enumerate(segs):
+        s["id"] = i
+    save_job(job)
+
+
+def replace_lines(job, start, end, text, zh):
+    """Replace every line whose middle falls in [start, end) with one line (or insert it). -> its index."""
+    kept = [s for s in job["segments"] if not start <= (s["start"] + s["end"]) / 2 < end]
+    seg = {"id": 0, "start": round(start, 2), "end": round(end, 2), "text": text, "zh": zh, "asr": text, "g": 1, "edited": 1}
+    if job.get("lang") == "ja":
+        seg["words"] = readings(text)
+    kept.append(seg)
+    kept.sort(key=lambda s: s["start"])
+    for i, s in enumerate(kept):
+        s["id"] = i
+    job["segments"] = kept
+    save_job(job)
+    return seg["id"]
+
+
+def delete_line(job, index):
+    del job["segments"][index]
+    for i, s in enumerate(job["segments"]):
+        s["id"] = i
+    save_job(job)
+
+
+# ---------------------------------------------------------------- worker
+_queue = []
+_cv = threading.Condition()
+
+
+_current = [None]
+
+
+def enqueue(job_id):
+    with _cv:
+        if job_id not in _queue and job_id != _current[0]:
+            _queue.append(job_id)
+        _cv.notify()
+
+
+def queue_ahead(job_id):
+    """How many jobs will run before this one (None if not queued)."""
+    with _cv:
+        if job_id not in _queue:
+            return None
+        return _queue.index(job_id) + (1 if _current[0] else 0)
+
+
+def set_target(job, target):
+    """Switch a finished video to the other translation language. Both versions are kept, so switching back is
+    instant; only lines that were never translated into that language are translated (text only, timings stay)."""
+    import shots
+    old = target_of(job)
+    if target == old:
+        return
+    missing = 0
+    for seg in job.get("segments", []):
+        alt = seg.pop("alt", {})
+        if seg.get("zh"):
+            alt[old] = seg["zh"]
+        seg.pop("zh", None)
+        if alt.get(target):
+            seg["zh"] = alt.pop(target)
+        else:
+            missing += 1
+        if alt:
+            seg["alt"] = alt
+    missing += shots.swap_language(job["id"], old, target)
+    job["target"] = target
+    if missing:
+        job.update(retarget=True, status="queued", stage="queued", progress=0, message="排隊中…")
+    save_job(job)
+    if missing:
+        enqueue(job["id"])
+
+
+def _translate_missing(job):
+    """The text-only half of processing, used after the translation language changed."""
+    import settings
+    import shots
+    if any("zh" not in s for s in job.get("segments", [])):
+        if settings.use_gemini() and not (target_of(job) == "en" and job.get("lang") == "en"):
+            import gemini
+            gemini.translate_lines(job, save_job, set_stage, finish)
+        if any("zh" not in s for s in job.get("segments", [])):
+            translate(job)
+    set_stage(job, "translate", 1.0, "翻譯畫面文字…")
+    shots.translate_missing(job, "gemini" if settings.use_gemini() else "local")
+
+
+def _run(job_id):
+    job = load_job(job_id)
+    try:
+        job["status"] = "running"
+        if job.get("retarget"):
+            _translate_missing(job)
+            del job["retarget"]
+            job["status"] = "done"
+            set_stage(job, "done", 1.0, "完成")
+            return
+        if not job.get("media"):
+            acquire_media(job)
+        if not job.get("segments") and not fetch_subtitles(job):
+            transcribe(job)
+        if any("zh" not in s for s in job.get("segments", [])):
+            import settings
+            if settings.use_gemini():
+                import gemini
+                missing = gemini.refine(job, ffmpeg_exe(), job_dir(job["id"]), save_job, set_stage, finish, readings)
+                if missing:  # lines Gemini skipped -> local model fills them in
+                    translate(job)
+            else:
+                translate(job)
+        job["status"] = "done"
+        set_stage(job, "done", 1.0, "完成")
+    except Exception as e:  # noqa: BLE001
+        import traceback
+        traceback.print_exc()
+        job["status"] = "error"
+        set_stage(job, job.get("stage", ""), job.get("progress", 0), f"錯誤：{e}")
+
+
+def _worker():
+    while True:
+        with _cv:
+            while not _queue:
+                _cv.wait()
+            job_id = _queue.pop(0)
+            _current[0] = job_id
+        with _gpu:
+            _run(job_id)
+        _current[0] = None
+
+
+def set_data_dir(new, move):
+    """Switch the video folder (optionally taking the library along). Returns how many old folders were left behind."""
+    global DATA, DATA_WARNING
+    old = DATA.resolve()
+    if new == old:
+        return 0
+    if new in old.parents or old in new.parents:
+        raise ValueError("新舊資料夾不能互相包在一起，請選另一個資料夾。")
+    if not _gpu.acquire(blocking=False):
+        raise Busy("還有工作在進行中，做完再換資料夾。")
+    try:
+        with _cv:
+            if _queue or _current[0]:
+                raise Busy("還有影片在排隊或處理中，跑完才能換資料夾。")
+        sources = storage.copy_library(old, new) if move else []
+        DATA, DATA_WARNING = new, ""
+        import settings
+        settings.update(data_dir="" if new == storage.DEFAULT_DATA.resolve() else str(new))
+        left = 0
+        for src in sources:  # only after every copy succeeded
+            shutil.rmtree(src, ignore_errors=True)
+            left += src.exists()
+        return left
+    finally:
+        _gpu.release()
+
+
+def start_worker():
+    threading.Thread(target=_worker, daemon=True).start()
+    # resume anything that was interrupted
+    for j in list_jobs():
+        if j["status"] in ("queued", "running"):
+            full = load_job(j["id"])
+            full["status"] = "queued"
+            full["message"] = "排隊中…"
+            save_job(full)
+            enqueue(j["id"])

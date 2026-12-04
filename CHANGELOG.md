@@ -1,0 +1,17 @@
+# 版本紀錄 / Changelog
+
+## 1.0.0（2026-12-04）
+第一個公開版本。 / First public release.
+
+- YouTube 網址或本機影片 → 日文／英文語音辨識 → 繁體中文或英文翻譯
+  *YouTube URL or local video → Japanese / English recognition → Traditional Chinese or English*
+- 本機（faster-whisper + Ollama）與 Google Gemini 兩種引擎
+  *Local (faster-whisper + Ollama) and Google Gemini engines*
+- 逐句字幕、假名／羅馬拼音、單句播放、倍速播放
+  *Line-by-line subtitles, kana / romaji, single-line playback, speed control*
+- 畫面文字擷取、取代語音文字、單句修改與刪除
+  *On-screen text capture, replacing speech lines, editing and deleting*
+- 中文／English 介面、動畫操作手冊、可指定存放資料夾
+  *Chinese / English interface, animated guide, choosable folders*
+- 雙擊 `start.bat` 自動安裝環境
+  *Double-click `start.bat` to set everything up*

@@ -1,0 +1,191 @@
+"use strict";
+// Interface language. The page is written in Chinese; in English mode every interface string is looked up here
+// (exact text first, then patterns). Subtitles, translations and video titles are never touched.
+const UI_LANG = localStorage.uiLang === "en" ? "en" : "zh";
+
+const EN = {
+  // main window
+  "影片字幕翻譯": "Video Subtitle Translator", "尚未開啟影片": "No video open", "按「＋ 新增」開始": "Press “＋ New” to start",
+  "在畫面上框出文字來辨識和翻譯": "Draw a box on the picture to read and translate text", "擷取畫面文字": "Capture text",
+  "日文讀音": "Japanese readings", "假名": "Kana", "拼音": "Romaji", "關": "Off", "翻譯": "Translate",
+  "顯示全部翻譯（也可以在單句上按右鍵）": "Show all translations (or right-click one line)",
+  "選取多句刪除": "Select lines to delete", "片庫": "Library", "操作手冊": "User guide", "設定": "Settings", "＋ 新增": "＋ New",
+  "語音文字": "Speech", "畫面文字": "On-screen text", "點字幕跳轉 · 右鍵看翻譯": "Click a line to jump · right-click for translation",
+  "辨識中，字幕會陸續出現…": "Recognizing… lines will appear as they are ready",
+  "按影片右上角「擷取畫面文字」新增": "Use “Capture text” at the top right of the video",
+  "點要取代的句子": "Click the line to replace", "取消": "Cancel", "刪除所選": "Delete selected", "回到目前位置": "Back to current line",
+  "回放 5 秒 (←)": "Back 5 s (←)", "快進 5 秒 (→)": "Forward 5 s (→)", "播放 / 暫停 (空白鍵)": "Play / pause (Space)",
+  "播放速度": "Playback speed", "播放速度（S：1× / 2× 切換）": "Playback speed (S toggles 1× / 2×)", "1×（正常）": "1× (normal)",
+  "點字幕時：只播該句 / 繼續播放": "When a line is clicked: play only it / keep playing", "只播該句": "This line only", "點句後繼續播": "Keep playing",
+  "靜音 (M)": "Mute (M)", "全螢幕 (F)": "Full screen (F)",
+  "編輯時間軸": "Edit timing", "修改／重新辨識這句": "Edit / recognize again", "刪除這句": "Delete this line", "刪除": "Delete", "修改": "Edit",
+  "跳到這個畫面": "Jump to this frame", "取代語音文字": "Replace speech text", "（沒有翻譯）": "(no translation)", "（翻譯中…）": "(translating…)",
+  "點字幕來勾選": "Click lines to select", "準備影片中…": "Preparing video…", "重試": "Retry",
+  // status
+  "排隊中": "Queued", "字幕": "Subtitles", "下載中": "Downloading", "轉檔中": "Converting", "語音辨識": "Speech recognition", "完成": "Done", "錯誤": "Error",
+  "排隊中…": "Queued…", "下載影片中…": "Downloading video…", "轉換成瀏覽器可播放的格式…": "Converting to a playable format…",
+  "檢查影片有沒有原生字幕…": "Looking for uploaded subtitles…", "載入語音辨識模型…（第一次會下載約 1.6 GB）": "Loading speech model… (about 1.6 GB on first use)",
+  // dialogs
+  "新增影片": "Add a video", "YouTube 網址或檔案路徑": "YouTube URL or file path", "或選擇檔案": "Or choose a file", "影片語言": "Video language",
+  "自動偵測": "Auto detect", "日文": "Japanese", "英文": "English", "有原生字幕就直接用": "Use uploaded subtitles if available",
+  "未設定 Gemini key，將使用本機模型。": "No Gemini key: local models will be used.", "去設定": "Open settings", "開始": "Start",
+  "建立中…": "Creating…", "上傳中…": "Uploading…",
+  "修改這一句": "Edit line", "原文": "Original", "譯文": "Translation", "開始（秒）": "Start (s)", "結束（秒）": "End (s)",
+  "＝目前播放位置": "= current time", "▶ 試聽這段": "▶ Play this part", "重新辨識＋翻譯": "Recognize + translate", "只重新翻譯": "Translate only",
+  "本機": "Local", "按「儲存」才會套用。": "Nothing changes until you press Save.", "儲存": "Save",
+  "處理中…（重新辨識要一點時間）": "Working… (recognition takes a moment)", "處理中…": "Working…", "翻譯中…": "Translating…",
+  "✔ 已填入結果，確認後按「儲存」。": "✔ Filled in. Check it, then press Save.",
+  "修改畫面文字": "Edit on-screen text", "時間（秒）": "Time (s)", "重新讀這個框": "Read the box again",
+  "新的原文": "New original", "新的譯文": "New translation", "翻譯成": "Translate into", "繁體中文": "Traditional Chinese", "翻譯成中文或英文": "Translate into Chinese or English",
+  "切換失敗": "Could not switch", "下載模型": "Downloading model", "影片格式轉換失敗。": "Could not convert the video.", "連不到本機程式": "Cannot reach the program", "翻譯畫面文字…": "Translating on-screen text…",
+  "影片處理完成後才能切換翻譯語言。": "You can switch the language when the video has finished processing.",
+  "原文就是英文，不需要翻成英文。": "The video is already in English.", "方法一：點選句子": "Option 1: click a line", "去點選句子": "Choose a line",
+  "方法二：指定時間（秒）": "Option 2: time range (s)", "結束": "End", "取代這段時間": "Replace this range",
+  "結束時間要大於開始時間。": "End must be later than start.", "這段時間沒有語音文字，會新增一句。": "No speech line here; a new one will be added.",
+  "拖曳框出文字（Esc 取消）": "Drag a box around the text (Esc cancels)", "使用 Gemini 辨識": "Reading with Gemini", "使用本機辨識": "Reading locally",
+  "辨識並加到畫面文字": "Add to on-screen text", "辨識並取代語音文字": "Replace speech text", "重新框": "Redraw",
+  "辨識中…": "Reading…", "辨識中…（本機第一次要載入模型，約需 10～30 秒）": "Reading… (the first local run takes 10–30 s)",
+  "先開啟一部有畫面的影片。": "Open a video with a picture first.",
+  "辨識與翻譯": "Recognition and translation", "Gemini（品質較好，需要 key）": "Gemini (better quality, needs a key)", "本機（免費、離線）": "Local (free, offline)",
+  "畫面文字擷取": "On-screen text reader", "Gemini（需要 key）": "Gemini (needs a key)", "貼上 key": "Paste your key", "尚未設定": "Not set",
+  "申請 key / 設定付費 ↗": "Get a key / billing ↗", "價格 ↗": "Pricing ↗", "儲存位置": "Storage folders", "影片與字幕": "Videos and subtitles",
+  "瀏覽…": "Browse…", "一起搬移現有影片": "Move existing videos too", "模型": "Models", "系統預設": "System default",
+  "更換模型位置會重新下載（數 GB），重開程式後完全生效。": "Changing the model folder downloads them again (several GB); restart the app afterwards.",
+  "測試 key 中…": "Testing key…", "儲存中…": "Saving…", "搬移影片中…": "Moving videos…", "切換資料夾中…": "Switching folder…", "預設：": "Default: ",
+  "還沒有任何影片": "No videos yet", "關閉": "Close",
+  // messages from the program
+  "請確認時間欄位有填好": "Please fill in the time fields", "請確認欄位都有填好": "Please fill in all fields", "刪除失敗": "Delete failed",
+  "擷取失敗": "Capture failed", "取代失敗，請確認時間欄位": "Replace failed; check the time fields",
+  "影片還在處理中，跑完才能修改。": "The video is still processing; edit it when it is done.",
+  "影片還在處理中，跑完才能取代語音文字。": "The video is still processing; try again when it is done.",
+  "只接受本機的操作": "Only requests from this computer are accepted", "正在搬移影片資料夾，請稍候。": "Moving the video folder, please wait.",
+  "請輸入網址、檔案路徑，或選擇檔案": "Enter a URL or path, or choose a file", "字幕已經變動，請重新整理頁面。": "The lines have changed; reload the page.",
+  "原文不能空白，結束時間要大於開始時間。": "Original text is required and end must be later than start.", "原文不能空白。": "Original text is required.",
+  "格式錯誤": "Bad format", "沒有選任何句子": "No lines selected", "時間範圍要在 60 秒以內，結束要大於開始。": "The range must be under 60 s and end after it starts.",
+  "還沒設定 Gemini API key。": "No Gemini API key yet.", "找不到影片": "Video not found", "引擎錯誤": "Unknown engine",
+  "框選範圍不正確，請重新框一次。": "Invalid box; draw it again.", "這筆畫面文字已經不存在": "This capture no longer exists",
+  "Gemini API key 無效，請到設定重新貼上。": "Invalid Gemini API key; paste it again in Settings.",
+  "這組 API key 找不到可用的 Gemini Flash 模型。": "No Gemini Flash model is available for this key.",
+  "Gemini 沒有回應（逾時），稍後再試一次。": "Gemini timed out; try again later.",
+  "Gemini 額度用完或伺服器忙碌（429）。免費額度每分鐘/每天有上限，稍後按「重試」即可接續。": "Gemini quota reached or server busy (429). Press Retry later to continue.",
+  "Gemini 沒有聽到內容，可以把時間範圍拉寬再試。": "Gemini heard nothing; try a wider time range.",
+  "Gemini 沒有回傳翻譯，請再試一次。": "Gemini returned no translation; try again.", "Gemini 在框起來的地方沒看到文字。": "Gemini found no text in the box.",
+  "影片編號不正確": "Invalid video id", "這是正在進行中的直播，請等直播結束、有存檔後再處理。": "This stream is still live; wait until the archive is available.",
+  "下載失敗，找不到影片檔。": "Download failed: no video file.", "連不到 Ollama。請確認 Ollama 有在執行（重新執行 start.bat 會自動啟動）。": "Cannot reach Ollama. Make sure it is running.",
+  "正在處理其他影片，等它跑完再試。": "Another video is processing; try again afterwards.",
+  "這段聽不到可辨識的聲音，可以把時間範圍拉寬再試。": "No recognizable speech here; try a wider range.",
+  "新舊資料夾不能互相包在一起，請選另一個資料夾。": "The old and new folders cannot contain each other.",
+  "還有工作在進行中，做完再換資料夾。": "A task is running; change the folder afterwards.",
+  "還有影片在排隊或處理中，跑完才能換資料夾。": "Videos are queued or processing; change the folder afterwards.",
+  "擷取畫面失敗（這個檔案可能沒有影像，或框得太小）。": "Could not grab the frame (no picture, or the box is too small).",
+  "框起來的地方認不出文字，可以框大一點，或改用 Google Gemini。": "No text recognized; draw a larger box or use Gemini.",
+  "沒有得到翻譯結果": "No translation returned", "請輸入完整路徑，例如 E:\\影片字幕": "Enter a full path, e.g. E:\\Subtitles",
+  "打不開資料夾選擇視窗，請直接把路徑貼到格子裡。": "Could not open the folder chooser; paste the path instead.",
+  // user guide
+  "播放控制": "Playback", "字幕與翻譯": "Lines & translation", "修改字幕": "Editing", "刪除多句": "Delete many", "片庫與設定": "Library & settings",
+  "❚❚ 暫停": "❚❚ Pause", "▶ 繼續": "▶ Resume", "下一個主題": "Next topic", "右鍵": "Right-click",
+  "按右上角「＋ 新增」。": "Press “＋ New” at the top right.", "貼上 YouTube 網址、本機檔案路徑，或選擇檔案。": "Paste a YouTube URL or file path, or choose a file.",
+  "按「開始」。字幕會邊辨識邊出現；有原生日／英字幕時直接使用。": "Press Start. Lines appear as they are recognized; uploaded JA/EN subtitles are used directly.",
+  "播放／暫停（空白鍵，或直接點影片）。": "Play / pause (Space, or click the video).", "快進、回放 5 秒（鍵盤 → ←）。": "Skip 5 s forward or back (→ ←).",
+  "按倍速鈕，清單往上拉出。": "Press the speed button to open the list.", "可選 0.25～4 倍（S 鍵切換 1× / 2×）。": "0.25× to 4× (S toggles 1× / 2×).",
+  "「只播該句」亮著時，點字幕只播那一句；關掉就繼續往下播。": "With “This line only” on, a click plays just that line; off keeps playing.",
+  "左鍵點一句字幕，影片跳到那裡播放，該句變亮。": "Click a line: the video jumps there and the line lights up.",
+  "右鍵點那句，顯示或收起翻譯。": "Right-click it to show or hide the translation.",
+  "「中／EN」切換翻成中文或英文；第一次切換會重新翻譯，之後可立即切回。": "“中 / EN” picks Chinese or English. The first switch translates; switching back is instant.",
+  "「翻譯」按鈕一次打開所有翻譯，語音和畫面文字都適用。": "“Translate” shows every translation, in both tabs.",
+  "滑鼠移到句子上按鉛筆（點左邊的時間也可以）。": "Hover a line and press the pencil (or click its time).",
+  "原文、翻譯、起訖時間都能改；也能只對這句重新辨識或重翻。": "Change text, translation or timing, or redo just this line.",
+  "按右上的勾選圖示。（只刪一句可直接按垃圾桶）": "Press the select icon. (For one line, use its trash button.)",
+  "點字幕來勾選，可以選很多句。": "Click lines to tick them.", "按「刪除所選」。刪掉後無法復原。": "Press Delete selected. This cannot be undone.",
+  "按影片右上角「擷取畫面文字」，影片會暫停。": "Press “Capture text” on the video; it pauses.", "在畫面上拖曳，把整行字框起來。": "Drag a box around the whole line.",
+  "按「加到畫面文字」。預設用本機辨識，可在設定改成 Google。": "Add it. Local reading by default; Gemini can be chosen in Settings.",
+  "點畫面文字：跳到那一格、暫停，並標出當時框的位置。": "Click a capture: jumps to the frame, pauses and shows the box.",
+  "擷取並框好畫面上的字。": "Capture and box the text on screen.", "按「取代語音文字」。畫面文字清單裡的 ⇄ 按鈕也可以。": "Press “Replace speech text” (or ⇄ in the list).",
+  "選一種方法：直接點句子，或指定時間範圍。": "Pick a way: click a line, or give a time range.",
+  "點要換掉的那一句，確認後就取代（時間不變）。": "Click the line and confirm; its timing is kept.",
+  "片庫圖示列出處理過的影片，點一下切換，✕ 刪除。": "The library icon lists your videos: click to open, ✕ to delete.",
+  "播放位置會記住，下次打開接著看。": "Playback position is remembered.",
+  "右上齒輪是「設定」：選引擎、畫面辨識方式、貼 Gemini API key、指定存放資料夾。": "The gear opens Settings: language, engines, Gemini key, folders.",
+  "影片語言：自動偵測": "Language: auto", "⛶ 擷取畫面文字": "⛶ Capture text", "加到畫面文字": "Add to list", "已選 1 句": "1 selected",
+  "重新辨識（本機 / Google）": "Redo (Local / Google)", "開始 4.50　結束 7.00": "Start 4.50　End 7.00",
+  "方法一：去點選句子": "Option 1: click a line", "方法二：指定開始～結束時間": "Option 2: start–end time",
+  "旅行の動画…　完成　🗑": "My video…　Done　✕", "設定（齒輪）": "Settings",
+  "辨識＋翻譯引擎：本機 / Gemini": "Engine: Local / Gemini", "畫面文字擷取：本機 / Gemini": "Text reader: Local / Gemini",
+  "影片／模型存放資料夾：瀏覽…": "Folders: Browse…",
+};
+
+const PATTERNS = [
+  [/^［原生字幕］([\s\S]*)$/, (m) => "[Uploaded subs] " + m[1]],
+  [/^([\s\S]*) — 影片字幕翻譯$/, (m) => m[1] + " — Video Subtitle Translator"],
+  [/^已選 (\d+) 句$/, (m) => `${m[1]} selected`],
+  [/^刪除所選的 (\d+) 句？刪掉後無法復原。$/, (m) => `Delete the ${m[1]} selected lines? This cannot be undone.`],
+  [/^刪除「([\s\S]*)」？刪掉後無法復原。$/, (m) => `Delete “${m[1]}”? This cannot be undone.`],
+  [/^刪除「([\s\S]*)」？\n（下載的影片和字幕會一起刪掉；本機原始檔案不會動）$/, (m) => `Delete “${m[1]}”?\n(Downloaded video and subtitles are removed; your original files are kept.)`],
+  [/^用「([\s\S]*)」\n取代「([\s\S]*)」？$/, (m) => `Replace “${m[2]}”\nwith “${m[1]}”?`],
+  [/^會取代 (\d+) 句：$/, (m) => `Will replace ${m[1]} line(s):`],
+  [/^已設定 (.*)（留空 = 不變更）$/, (m) => `Set: ${m[1]} (leave empty to keep)`],
+  [/^Key 可以用！模型：(.*)$/, (m) => `The key works. Model: ${m[1]}`],
+  [/^已搬到新資料夾。舊資料夾有 (\d+) 個.*$/, (m) => `Moved. ${m[1]} old folder(s) could not be removed; delete them later.`],
+  [/^建立失敗：([\s\S]*)$/, (m) => "Could not create: " + tr(m[1])],
+  [/^❌ ([\s\S]*)$/, (m) => "❌ " + tr(m[1])],
+  [/^錯誤：([\s\S]*)$/, (m) => "Error: " + tr(m[1])],
+  [/^前面還有 (\d+) 部影片在處理$/, (m) => `${m[1]} video(s) ahead in the queue`],
+  [/^辨識語音中（(.*)）…$/, (m) => `Recognizing speech (${m[1]})…`],
+  [/^下載翻譯模型 (.*)…$/, (m) => `Downloading translation model ${m[1]}…`],
+  [/^翻譯中 (\d+\/\d+) 句（(.*?)）.*$/, (m) => `Translating ${m[1]} lines (${m[2]})`],
+  [/^Gemini 校正＋翻譯中 (\d+\/\d+) 段（(.*)）$/, (m) => `Gemini correcting and translating ${m[1]} (${m[2]})`],
+  [/^Gemini 翻譯中 (\d+\/\d+) 句（(.*)）$/, (m) => `Gemini translating ${m[1]} lines (${m[2]})`],
+  [/^找不到檔案：(.*)$/, (m) => `File not found: ${m[1]}`],
+  [/^無法連到 Gemini：([\s\S]*)$/, (m) => `Cannot reach Gemini: ${m[1]}`],
+  [/^Gemini 拒絕請求：([\s\S]*)$/, (m) => `Gemini rejected the request: ${m[1]}`],
+  [/^文字已擷取，但翻譯沒完成：([\s\S]*)$/, (m) => "Text captured, but not translated: " + tr(m[1])],
+  [/^指定的資料夾無法使用（([\s\S]*)），暫時改用預設資料夾。$/, (m) => `The chosen folder is unavailable (${m[1]}); using the default for now.`],
+  [/^這個資料夾不能寫入：([\s\S]*)$/, (m) => `Cannot write to this folder: ${m[1]}`],
+  [/^新資料夾裡已經有同名的影片資料夾（(.*)），請換一個空的資料夾。$/, (m) => `The new folder already contains ${m[1]}; choose an empty folder.`],
+  [/^搬移失敗，原本的影片沒有動：([\s\S]*)$/, (m) => `Move failed; your videos were not touched: ${m[1]}`],
+];
+
+function tr(text) {
+  if (UI_LANG !== "en" || !text) return text;
+  const s = String(text), key = s.trim();
+  let out = EN[key];
+  if (out === undefined) {
+    for (const [re, fn] of PATTERNS) {
+      const m = key.match(re);
+      if (m) { out = fn(m); break; }
+    }
+  }
+  return out === undefined ? s : s.replace(key, () => out);
+}
+
+if (UI_LANG === "en") {
+  document.documentElement.lang = "en";
+  // the user's own content: subtitles, translations, captured text, video titles, text boxes
+  const OWN = ".line .orig, .line .zh:not(.pending), .libItem .t, textarea";
+  const own = (el) => el && el.closest(OWN);
+  const ATTRS = ["title", "placeholder", "aria-label"];
+  const fix = (node) => {
+    if (node.nodeType === 3) {
+      if (own(node.parentElement)) return;
+      const next = tr(node.nodeValue);
+      if (next !== node.nodeValue) node.nodeValue = next;
+    } else if (node.nodeType === 1 && node.tagName !== "SCRIPT") {
+      for (const a of ATTRS) {
+        const v = node.getAttribute(a);
+        if (v && tr(v) !== v) node.setAttribute(a, tr(v));
+      }
+      node.childNodes.forEach(fix);
+    }
+  };
+  fix(document.documentElement);
+  new MutationObserver((changes) => {
+    for (const c of changes) {
+      if (c.type === "childList") c.addedNodes.forEach(fix);
+      else fix(c.target);
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+  for (const name of ["alert", "confirm"]) {
+    const native = window[name].bind(window);
+    window[name] = (message) => native(tr(message));
+  }
+}
