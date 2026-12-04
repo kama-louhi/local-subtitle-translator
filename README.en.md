@@ -2,109 +2,40 @@
 
 [中文](README.md) | **English**
 
-Paste a YouTube URL or pick a video file. The app transcribes **Japanese / English** speech and translates it into **Traditional Chinese or English**.
-Video on the left, line-by-line subtitles on the right, handy for learning Japanese while watching. It can run entirely on your own computer, or use Google Gemini for better quality.
-
-> For personal study only. Follow each platform's terms of service and copyright law when downloading and using videos.
+Paste a YouTube URL or pick a video file. The app transcribes **Japanese / English** speech and translates it into **Traditional Chinese or English**. Video on the left, line-by-line subtitles on the right, handy for learning Japanese while watching.
 
 ## Features
-- **Speech recognition**: faster-whisper (`large-v3-turbo`); uploader-provided JA/EN subtitles are used when available
-- **Translation**: local Ollama (qwen3) or Google Gemini; switch between Traditional Chinese and English at any time, both versions are kept
-- **For learners**: kana or romaji readings, click a line to jump, play one line or continue, 0.25–4× speed
-- **On-screen text**: draw a box on the picture to read and translate captions or signs, or use it to replace a speech line
-- **Editing**: change text, translation and timing; recognize or translate a single line again; delete one or many lines
-- **Also**: Chinese / English interface, animated user guide, video library, choosable storage folders
+- Runs on your own computer, or optionally uses Google Gemini
+- Kana / romaji readings, click a line to jump, single-line playback, playback speed
+- Capture and translate text shown in the picture
+- Edit or delete subtitles
+- Chinese / English interface, animated user guide
 
-## Requirements
-- Windows 10 / 11
-- An NVIDIA GPU with 6 GB or more video memory is recommended. Without one, speech recognition runs on the CPU and is much slower
-- About 10 GB or more of disk space for packages and models
-- Internet for installation, model and YouTube downloads, and Gemini
-
-## Install and run
+## Download and run
 1. Click **Code → Download ZIP** on this page and unzip it
 2. Double-click **`start.bat`**
 
-The first run sets everything up: installs Python with winget if needed, creates `.venv` and downloads the packages (large, takes a while), and asks whether to install [Ollama](https://ollama.com) for local translation. The app then opens at http://localhost:8765 . Use `start.bat` again next time; `setup.bat` installs without starting.
+The first run installs what is needed. It is large (10 GB or more in total), so give it time. You will be asked whether to install Ollama (for local translation; skip it if you only use Gemini). The app then opens by itself. Use `start.bat` again next time.
 
-The first video also downloads the models (about 1.6 GB for speech, several GB for translation).
+Needs Windows 10 / 11. An NVIDIA GPU (6 GB or more) is recommended; without one, recognition is much slower.
 
 The interface starts in Chinese: press the **gear icon**, then **介面語言 / Language → English**.
 
-## Usage
-1. **＋ New** → paste a URL or choose a file → pick the video language and "Translate into" → Start
-2. Lines appear while they are recognized, then get translated; one progress bar shows the whole job
-3. Click a line to play from there; **right-click** it for its translation, or press **Translate** to show all
+## Using Gemini (optional)
+Create an API key in [Google AI Studio](https://aistudio.google.com/apikey) and paste it into the app's Settings. The free tier has limits.
 
-| Action | How |
-|---|---|
-| Play / pause | Play button, click the video, Space |
-| Back / forward 5 s | Buttons, ← / → |
-| Playback speed | Speed button list; `S` toggles 1× / 2× |
-| Mute / full screen | `M` / `F` |
-| One line / keep playing | Button at the bottom |
-| Translation language | **中 / EN** at the top right |
-| Readings | Kana / Romaji / Off (only shown for Japanese) |
-| Delete many, library, guide, settings | The four icons at the top right |
-
-### On-screen text
-Press **Capture text** at the top right of the video, drag a box around the text, then add it to the list or replace a speech line with it (click the line or give a time range). Captures are listed under **On-screen text**; clicking one jumps to that frame and shows the box. Reading is local by default; Gemini can be chosen in Settings.
-
-### Editing
-Hover a line and press ✎ (or click its time) to change the text, translation or timing, or to redo just that line (local or Gemini). Nothing changes until you press **Save**.
-
-## Gemini API key (optional)
-1. Go to https://aistudio.google.com/apikey and press **Create API key**
-2. In the app open Settings, paste it, press Save
-
-The free tier has per-minute and daily limits; when they run out an error is shown and **Retry** continues later. Pricing: https://ai.google.dev/gemini-api/docs/pricing
-
-## Privacy
-- In **local** mode, recognition and translation happen on your computer.
-- With **Gemini**, the audio, subtitle text and any area you capture are sent to Google.
-- The API key is stored in `data\settings.json`. **Never share or upload the `data` folder.**
-
-## Storage folders
-Under **Settings → Storage folders**:
-- **Videos and subtitles**: `data\jobs\` by default; existing videos can be moved along
-- **Models**: system default when empty (or `HF_HOME`, `OLLAMA_MODELS`). A new folder means downloading again; for the translation model, quit Ollama completely and restart the app
+## Good to know
+- With Gemini, the video's audio, subtitle text and captured areas are sent to Google
+- The API key is stored in the `data` folder. **Do not share that folder**
+- Japanese and English videos only; live streams must have ended and have an archive
+- For personal study only. Follow each platform's terms of service and copyright law
 
 ## Troubleshooting
 | Problem | What to do |
 |---|---|
-| "Windows protected your PC" | Shown for downloaded files. Check the source, then More info → Run anyway |
-| Installation stopped halfway | Usually the network; run `setup.bat` again |
-| "Cannot reach Ollama" | Make sure Ollama is installed and run `start.bat` again |
-| Recognition is slow | No NVIDIA GPU in use, so the CPU is doing the work |
-| Local translation reads awkwardly | A limit of small models; edit the line or use Gemini |
-| YouTube download fails | Often after site changes: `.venv\Scripts\python.exe -m pip install -U yt-dlp` |
-
-## Known limits
-- Japanese and English videos only
-- Live streams must have ended and have an archive
-- Subtitles embedded in local files are not read; YouTube auto captions are not used
-
-## For developers
-Build the exe:
-```
-.venv\Scripts\python.exe -m pip install -r requirements-build.txt
-.venv\Scripts\python.exe build.py
-```
-Then run `dist\YTTranslator\YTTranslator.exe` (keep the whole folder together). Log: `data\app.log`.
-
-Environment variables: `WHISPER_MODEL` (default `large-v3-turbo`), `OLLAMA_MODEL` (default `qwen3:8b` or `qwen3:4b` depending on video memory).
-
-| File | Content |
-|---|---|
-| `app.py` | Local web server (FastAPI) |
-| `pipeline.py` | Download, speech recognition, local translation |
-| `gemini.py` | Gemini correction and translation |
-| `shots.py` | On-screen text capture (RapidOCR) |
-| `storage.py`, `settings.py` | Folders and settings |
-| `progress.py` | Overall progress |
-| `desktop.py`, `build.py` | exe window and packaging |
-| `static/` | Interface (`i18n.js` holds the English strings) |
+| "Windows protected your PC" | Check the source, then More info → Run anyway |
+| Installation stopped halfway | Check the network, then double-click `setup.bat` |
+| YouTube download fails | In the app folder run `.venv\Scripts\python.exe -m pip install -U yt-dlp` |
 
 ## License
-[GPL-3.0](LICENSE) (pykakasi, used for Japanese readings, is GPL-3.0). Other packages and models keep their own licenses.
-See [CHANGELOG.md](CHANGELOG.md) for versions.
+[GPL-3.0](LICENSE) · [Changelog](CHANGELOG.md)
