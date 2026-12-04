@@ -1,5 +1,11 @@
 # 版本紀錄 / Changelog
 
+## 1.0.4（2026-12-04）
+- 處理中或排隊中的影片可以直接刪除，會停止處理並清掉檔案
+  *Videos being processed or queued can be deleted: processing stops and files are removed*
+- 修正刪除後影片又出現、或排隊卡住的問題
+  *Fixed deleted videos reappearing and the queue stalling*
+
 ## 1.0.3（2026-12-04）
 - 修改字幕的視窗重新排版
   *Tidier subtitle edit dialogs*

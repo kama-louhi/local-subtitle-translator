@@ -110,9 +110,57 @@ def job_dir(job_id):
     return DATA / job_id
 
 
+# ---------------------------------------------------------------- deleting
+DELETED = "deleted"  # marker file: this folder is waiting to be removed
+_cancelled = set()
+
+
+class Cancelled(BaseException):
+    """The video being processed was deleted. Not an Exception, so error fallbacks don't swallow it."""
+
+
+def _remove_folder(d):
+    """Remove a video's folder. If a file is still held open, leave the marker so it is retried later."""
+    for _ in range(15):
+        if not d.exists():
+            return True
+        try:
+            (d / DELETED).touch()
+        except OSError:
+            pass
+        shutil.rmtree(d, ignore_errors=True)
+        if d.exists():
+            gc.collect()
+            time.sleep(0.2)
+    if d.exists():
+        (d / DELETED).touch()
+    return not d.exists()
+
+
+def delete_job(job_id):
+    """-> False if some files could not be removed yet (they are removed as soon as they are released)."""
+    d = job_dir(job_id)
+    if not (d / "job.json").exists() and not (d / DELETED).exists():  # only ever remove folders this app made
+        return True
+    with _cv:
+        if job_id in _queue:
+            _queue.remove(job_id)
+        running = _current[0] == job_id
+        if running:  # the worker stops at its next progress report, then removes the folder
+            _cancelled.add(job_id)
+            (d / DELETED).touch()
+    return False if running else _remove_folder(d)
+
+
+def purge_deleted():
+    for marker in DATA.glob("*/" + DELETED):
+        if marker.parent.name != _current[0]:
+            _remove_folder(marker.parent)
+
+
 def load_job(job_id):
     p = job_dir(job_id) / "job.json"
-    if not p.exists():
+    if not p.exists() or (p.parent / DELETED).exists():
         return None
     with _lock:
         job = json.loads(p.read_text(encoding="utf-8"))
@@ -125,6 +173,8 @@ def load_job(job_id):
 
 
 def save_job(job):
+    if job["id"] in _cancelled:
+        raise Cancelled(job["id"])
     progress.track(job)
     d = job_dir(job["id"])
     d.mkdir(parents=True, exist_ok=True)
@@ -137,6 +187,8 @@ def save_job(job):
 def list_jobs():
     out = []
     for p in DATA.glob("*/job.json"):
+        if (p.parent / DELETED).exists():
+            continue
         try:
             j = json.loads(p.read_text(encoding="utf-8"))
         except Exception:
@@ -182,12 +234,16 @@ def _convert(job, args, out):
     cmd = [ffmpeg_exe(), "-y", "-loglevel", "error", "-nostats", "-progress", "pipe:1", "-i", *args, str(out)]
     last = 0.0
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace") as p:
-        for line in p.stdout:
-            key, _, value = line.strip().partition("=")
-            if key == "out_time_us" and value.isdigit() and total and time.time() - last > 0.5:
-                last = time.time()
-                job["progress"] = min(int(value) / 1e6 / total, 1.0)
-                save_job(job)
+        try:
+            for line in p.stdout:
+                key, _, value = line.strip().partition("=")
+                if key == "out_time_us" and value.isdigit() and total and time.time() - last > 0.5:
+                    last = time.time()
+                    job["progress"] = min(int(value) / 1e6 / total, 1.0)
+                    save_job(job)
+        except BaseException:
+            p.kill()  # don't wait for the whole conversion of a deleted video
+            raise
     return p.returncode == 0
 
 def acquire_media(job):
@@ -812,6 +868,8 @@ def _translate_missing(job):
 
 def _run(job_id):
     job = load_job(job_id)
+    if not job:  # deleted while it was waiting
+        return
     try:
         job["status"] = "running"
         if job.get("retarget"):
@@ -849,9 +907,22 @@ def _worker():
                 _cv.wait()
             job_id = _queue.pop(0)
             _current[0] = job_id
-        with _gpu:
-            _run(job_id)
-        _current[0] = None
+        try:
+            with _gpu:
+                _run(job_id)
+        except Cancelled:
+            print("[delete] stopped processing", job_id)
+        except Exception:  # noqa: BLE001  one broken video must not stop the queue
+            import traceback
+            traceback.print_exc()
+        finally:
+            with _cv:
+                _current[0] = None
+                deleted = job_id in _cancelled
+            if deleted:
+                gc.collect()
+                _remove_folder(job_dir(job_id))
+                _cancelled.discard(job_id)
 
 
 def set_data_dir(new, move):
@@ -882,6 +953,7 @@ def set_data_dir(new, move):
 
 
 def start_worker():
+    purge_deleted()
     threading.Thread(target=_worker, daemon=True).start()
     # resume anything that was interrupted
     for j in list_jobs():

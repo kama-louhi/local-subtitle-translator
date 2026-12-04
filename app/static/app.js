@@ -781,10 +781,18 @@ $("#btnLib").onclick = async () => {
     row.onclick = () => { dlgLib.close(); openJob(j.id); };
     row.querySelector(".del").onclick = async (ev) => {
       ev.stopPropagation();
-      if (!confirm(`刪除「${j.title}」？\n（下載的影片和字幕會一起刪掉；本機原始檔案不會動）`)) return;
-      await fetch(`/api/jobs/${j.id}`, { method: "DELETE" });
+      if (!confirm(`刪除「${j.title}」？\n（正在處理的會停止；下載的影片和字幕會從電腦刪除，無法復原。你原本的檔案不會動）`)) return;
+      const open = state.job && state.job.id === j.id;
+      if (open) {  // let go of the video file first
+        clearTimeout(state.pollTimer);
+        video.removeAttribute("src");
+        video.load();
+      }
+      const r = await fetch(`/api/jobs/${j.id}`, { method: "DELETE" });
+      if (!r.ok) { alert("刪除失敗"); return; }
       row.remove();
-      if (state.job && state.job.id === j.id) location.reload();
+      localStorage.removeItem("pos_" + j.id);
+      if (open) { localStorage.removeItem("lastJob"); location.reload(); }
     };
     box.appendChild(row);
   }

@@ -343,10 +343,7 @@ def delete_shot(job_id: str, shot_id: str):
 
 @app.delete("/api/jobs/{job_id}")
 def delete(job_id: str):
-    d = P.job_dir(job_id)
-    if (d / "job.json").exists():  # only ever remove folders this app made
-        shutil.rmtree(d, ignore_errors=True)
-    return {"ok": True}
+    return {"ok": True, "removed": P.delete_job(job_id)}
 
 
 @app.get("/api/jobs/{job_id}/media")
@@ -371,15 +368,19 @@ def media(job_id: str, request: Request):
         status = 206
 
     def body():
-        with open(path, "rb") as f:
-            f.seek(start)
-            left = end - start + 1
-            while left > 0:
-                chunk = f.read(min(1024 * 1024, left))
-                if not chunk:
-                    break
-                left -= len(chunk)
-                yield chunk
+        pos, left = start, end - start + 1
+        while left > 0:
+            try:
+                with open(path, "rb") as f:
+                    f.seek(pos)
+                    chunk = f.read(min(1024 * 1024, left))
+            except OSError:  # the video was deleted meanwhile
+                break
+            if not chunk:
+                break
+            pos += len(chunk)
+            left -= len(chunk)
+            yield chunk
 
     headers = {"Accept-Ranges": "bytes", "Content-Length": str(end - start + 1)}
     if status == 206:
