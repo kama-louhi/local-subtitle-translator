@@ -27,7 +27,7 @@ const EN = {
   "檢查影片有沒有原生字幕…": "Looking for uploaded subtitles…", "載入語音辨識模型…（第一次會下載約 1.6 GB）": "Loading speech model… (about 1.6 GB on first use)",
   // dialogs
   "新增影片": "Add a video", "YouTube 網址或檔案路徑": "YouTube URL or file path", "或選擇檔案": "Or choose a file", "影片語言": "Video language",
-  "自動偵測": "Auto detect", "日文": "Japanese", "英文": "English", "有原生字幕就直接用": "Use uploaded subtitles if available",
+  "自動偵測": "Auto detect", "日文": "Japanese", "英文": "English", "有原生字幕就直接用": "Use uploaded subtitles if available", "聲音類型": "Audio type", "自動": "Auto", "說話": "Speech", "歌曲": "Song",
   "未設定 Gemini key，將使用本機模型。": "No Gemini key: local models will be used.", "去設定": "Open settings", "開始": "Start",
   "建立中…": "Creating…", "上傳中…": "Uploading…",
   "修改這一句": "Edit line", "原文": "Original", "譯文": "Translation", "開始（秒）": "Start (s)", "結束（秒）": "End (s)",
@@ -134,6 +134,7 @@ const PATTERNS = [
   [/^錯誤：([\s\S]*)$/, (m) => "Error: " + tr(m[1])],
   [/^前面還有 (\d+) 部影片在處理$/, (m) => `${m[1]} video(s) ahead in the queue`],
   [/^辨識語音中（(.*)）…$/, (m) => `Recognizing speech (${m[1]})…`],
+  [/^辨識歌詞中（(.*)）…$/, (m) => `Recognizing lyrics (${m[1]})…`],
   [/^下載翻譯模型 (.*)…$/, (m) => `Downloading translation model ${m[1]}…`],
   [/^翻譯中 (\d+\/\d+) 句（(.*?)）.*$/, (m) => `Translating ${m[1]} lines (${m[2]})`],
   [/^Gemini 校正＋翻譯中 (\d+\/\d+) 段（(.*)）$/, (m) => `Gemini correcting and translating ${m[1]} (${m[2]})`],

@@ -748,6 +748,7 @@ $("#formNew").addEventListener("submit", async (e) => {
   fd.append("lang", $("#inLang").value);
   fd.append("use_subs", $("#inSubs").checked ? "1" : "0");
   fd.append("target", $("#inTarget").value);
+  fd.append("sound", $("#inSound").value);
   localStorage.target = $("#inTarget").value;
   const f = $("#inFile").files[0];
   if (f) fd.append("file", f);

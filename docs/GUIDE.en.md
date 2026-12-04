@@ -80,6 +80,7 @@ Under **Settings → Storage folders**:
 | YouTube download fails | Often after site changes: `.venv\Scripts\python.exe -m pip install -U yt-dlp` |
 
 ## Known limits
+- Songs are recognized less accurately than speech. Choose **Audio type → Song** when adding (Auto follows YouTube's Music category)
 - Japanese and English videos only
 - Live streams must have ended and have an archive
 - Subtitles embedded in local files are not read; YouTube auto captions are not used

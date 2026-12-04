@@ -1,5 +1,11 @@
 # 版本紀錄 / Changelog
 
+## 1.0.5（2026-12-04）
+- 歌曲只辨識出少少幾句的問題：新增「聲音類型」（自動／說話／歌曲）
+  *Songs losing most lines: new audio type option (Auto / Speech / Song)*
+- 修正卡拉OK特效的原生字幕被拆成上千行
+  *Fixed karaoke-style uploader subtitles turning into thousands of lines*
+
 ## 1.0.4（2026-12-04）
 - 處理中或排隊中的影片可以直接刪除，會停止處理並清掉檔案
   *Videos being processed or queued can be deleted: processing stops and files are removed*

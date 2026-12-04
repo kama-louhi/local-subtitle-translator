@@ -278,6 +278,7 @@ def acquire_media(job):
         if info.get("is_live"):
             raise RuntimeError("這是正在進行中的直播，請等直播結束、有存檔後再處理。")
         job["title"] = info.get("title") or job["title"]
+        job["is_music"] = "Music" in (info.get("categories") or [])
         files = [f for f in d.glob("media.*") if f.suffix not in (".part", ".ytdl")]
         if not files:
             raise RuntimeError("下載失敗，找不到影片檔。")
@@ -319,14 +320,47 @@ def _pick_sub_lang(subs, want, video_lang):
     return None
 
 
+_KANJI = re.compile(r"[一-鿿々]")
+
+
+def _merge_karaoke(cues):
+    """Karaoke-style subtitles redraw each line many times (colour sweep, several layers) and often add a
+    kana reading above it. -> one cue per line. Ordinary subtitles come back unchanged.
+    cues: (start, end, text, position)"""
+    cues = sorted(cues, key=lambda c: c[0])
+    lines, latest = [], {}
+    for a, b, text, pos in cues:
+        key = (pos, " ".join(text.replace("​", "").split()))
+        if not key[1]:
+            continue
+        line = latest.get(key)
+        if line and a <= line[1] + 0.3:
+            line[1] = max(line[1], b)
+        else:
+            latest[key] = line = [a, b, key[1], pos]
+            lines.append(line)
+    if len(cues) < 3 * len(lines):
+        return [c[:3] for c in cues]
+    kanji = {}  # position -> share of its lines that contain kanji
+    for pos in {x[3] for x in lines}:
+        track = [x for x in lines if x[3] == pos]
+        kanji[pos] = sum(bool(_KANJI.search(x[2])) for x in track) / len(track)
+
+    def is_reading(x):
+        return kanji[x[3]] < 0.1 and any(
+            kanji[y[3]] > 0.4 and min(x[1], y[1]) - max(x[0], y[0]) > 0.7 * (x[1] - x[0]) for y in lines)
+
+    return [tuple(x[:3]) for x in lines if not is_reading(x)]
+
+
 def _parse_json3(raw):
     out = []
     for e in json.loads(raw).get("events", []):
         text = "".join(x.get("utf8", "") for x in e.get("segs") or [])
         if text.strip() and "tStartMs" in e:
             a = e["tStartMs"] / 1000
-            out.append((a, a + e.get("dDurationMs", 2000) / 1000, text))
-    return out
+            out.append((a, a + e.get("dDurationMs", 2000) / 1000, text, e.get("wpWinPosId")))
+    return _merge_karaoke(out)
 
 
 def _parse_vtt(raw):
@@ -410,33 +444,56 @@ def _load_whisper():
                             download_root=storage.whisper_root()), "CPU"
 
 
+# stock phrases Whisper invents over instrumental parts when nothing is filtered out
+_MADE_UP = re.compile(r"^(ご(清|視)聴(頂き|いただき)?ありがとうございま(した|す)|チャンネル登録.{0,12}|thanks? (you )?for watching)[。.!！]*$", re.I)
+
+
+def song_mode(job):
+    """"music" chosen by the user, or "auto" and YouTube lists the video as music."""
+    sound = job.get("sound", "auto")
+    return sound == "music" or (sound == "auto" and bool(job.get("is_music")))
+
+
+def _transcribe_song(model, media, opts):
+    """The voice filter drops most singing, so recognize everything from where the voice first appears
+    (a long instrumental intro would otherwise spoil the first half minute).
+    -> (segments, info, seconds skipped, total seconds)"""
+    from faster_whisper.audio import decode_audio
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+    audio = decode_audio(media, sampling_rate=16000)
+    voice = get_speech_timestamps(audio, VadOptions(threshold=0.15, min_silence_duration_ms=2000, speech_pad_ms=0))
+    skip = max(0.0, voice[0]["start"] / 16000 - 2.0) if voice else 0.0
+    segments, info = model.transcribe(audio[int(skip * 16000):], vad_filter=False, word_timestamps=True, **opts)
+    return segments, info, skip, len(audio) / 16000
+
+
 def transcribe(job):
     set_stage(job, "transcribe", 0, "載入語音辨識模型…（第一次會下載約 1.6 GB）")
     model, dev = _load_whisper()
     lang = job.get("lang_pref")
     lang = None if lang in (None, "", "auto") else lang
-    segments, info = model.transcribe(
-        job["media"],
-        language=lang,
-        vad_filter=True,
-        vad_parameters={"min_silence_duration_ms": 500},
-        condition_on_previous_text=False,
-        beam_size=5,
-    )
+    opts = {"language": lang, "condition_on_previous_text": False, "beam_size": 5}
+    song = song_mode(job)
+    if song:
+        segments, info, offset, duration = _transcribe_song(model, job["media"], opts)
+    else:
+        segments, info = model.transcribe(job["media"], vad_filter=True,
+                                          vad_parameters={"min_silence_duration_ms": 500}, **opts)
+        offset, duration = 0.0, info.duration
     job["lang"] = info.language
-    job["duration"] = info.duration
+    job["duration"] = duration
     job["segments"] = []
-    set_stage(job, "transcribe", 0, f"辨識語音中（{dev}）…")
+    set_stage(job, "transcribe", 0, f"辨識歌詞中（{dev}）…" if song else f"辨識語音中（{dev}）…")
     last_save = time.time()
     for s in segments:
         text = s.text.strip()
-        if not text:
+        if not text or (song and (s.end - s.start < 0.3 or _MADE_UP.match(text))):
             continue
-        seg = {"id": len(job["segments"]), "start": round(s.start, 2), "end": round(s.end, 2), "text": text}
+        seg = {"id": len(job["segments"]), "start": round(s.start + offset, 2), "end": round(s.end + offset, 2), "text": text}
         if job["lang"] == "ja":
             seg["words"] = readings(text)
         job["segments"].append(seg)
-        job["progress"] = min(s.end / max(info.duration, 1), 1.0)
+        job["progress"] = min((s.end + offset) / max(duration, 1), 1.0)
         if time.time() - last_save > 1.0:
             last_save = time.time()
             save_job(job)

@@ -63,6 +63,7 @@ def jobs():
 
 @app.post("/api/jobs")
 async def create_job(source: str = Form(""), lang: str = Form("auto"), use_subs: str = Form("1"), target: str = Form("zh"),
+                     sound: str = Form("auto"),
                      file: UploadFile | None = File(None)):
     if not source.strip() and not file:
         raise HTTPException(400, "請輸入網址、檔案路徑，或選擇檔案")
@@ -78,6 +79,7 @@ async def create_job(source: str = Form(""), lang: str = Form("auto"), use_subs:
         source = source or file.filename
     job = {"id": job_id, "source": source, "title": title or source, "lang_pref": lang, "use_subs": use_subs != "0",
            "target": "en" if target == "en" else "zh",
+           "sound": sound if sound in ("auto", "speech", "music") else "auto",
            "status": "queued", "stage": "queued", "progress": 0, "message": "排隊中…",
            "created": time.time(), "segments": []}
     P.save_job(job)
