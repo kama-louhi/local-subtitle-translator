@@ -4,7 +4,7 @@
 
 貼上 YouTube 網址或選擇影片檔，自動辨識**日文／英文**語音，翻譯成**繁體中文或英文**。左邊看影片、右邊看逐句字幕，適合邊看邊學日文。
 
-📖 想看完整的操作方式、設定和常見問題：**[詳細說明](GUIDE.md)**
+📖 想看完整的操作方式、設定和常見問題：**[詳細說明](docs/GUIDE.md)**
 
 ## 功能
 - 用自己的電腦辨識與翻譯，也可以選用 Google Gemini
@@ -24,10 +24,10 @@
 ## 做成 exe（選用）
 先雙擊 `setup.bat` 完成安裝，再於程式資料夾開啟 PowerShell，依序執行：
 ```
-.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+.venv\Scripts\python.exe -m pip install -r scripts\requirements-build.txt
 ```
 ```
-.venv\Scripts\python.exe build.py
+.venv\Scripts\python.exe scripts\build.py
 ```
 完成後執行 `dist\YTTranslator\YTTranslator.exe`。整個 `YTTranslator` 資料夾要放在一起。
 
@@ -48,4 +48,4 @@
 | YouTube 下載失敗 | 在程式資料夾執行 `.venv\Scripts\python.exe -m pip install -U yt-dlp` |
 
 ## 授權
-[GPL-3.0](LICENSE)・[版本紀錄](CHANGELOG.md)
+[GPL-3.0](LICENSE)・[版本紀錄](docs/CHANGELOG.md)

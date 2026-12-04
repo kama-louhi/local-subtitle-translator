@@ -1,5 +1,11 @@
 # 版本紀錄 / Changelog
 
+## 1.0.1（2026-12-04）
+- 擷取畫面文字：框完放開就直接加到「畫面文字」；要取代語音文字改按清單裡的 ⇄
+  *Capture text: the box goes straight to On-screen text; use ⇄ in the list to replace a speech line*
+- 檔案分類到 `app/`、`scripts/`、`docs/`
+  *Files organized into `app/`, `scripts/` and `docs/`*
+
 ## 1.0.0（2026-12-04）
 第一個公開版本。 / First public release.
 

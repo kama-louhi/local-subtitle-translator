@@ -1,7 +1,8 @@
 ﻿# Sets up everything the program needs. Safe to run again.
 $ErrorActionPreference = "Continue"
-Set-Location -LiteralPath $PSScriptRoot
-$venvPython = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location -LiteralPath $root
+$venvPython = Join-Path $root ".venv\Scripts\python.exe"
 
 function Find-Python {  # a Python 3.10 - 3.13 (newer ones may lack some packages), or $null
     $check = "import sys; print(sys.executable); sys.exit(not (3, 10) <= sys.version_info[:2] <= (3, 13))"

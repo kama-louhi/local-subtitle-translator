@@ -278,9 +278,7 @@ dialog a { color: #8ab4ff; }
 #demo .m-box.on { opacity: 1; width: 120px; height: 32px; transform: translate(-60px, 0); transition: width 1.6s ease, height 1.6s ease, transform 1.6s ease; }
 #demo .m-capbtn { position: absolute; top: 8px; right: 8px; border: 1px solid #ffffff55; border-radius: 999px; padding: 4px 10px; transition: background .25s; }
 #demo .m-capbtn.on { background: #ffd54a; color: #000; }
-#demo .m-capbar { position: absolute; top: 38px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; white-space: nowrap; opacity: 0; transition: opacity .25s; }
-#demo .m-capbar.on { opacity: 1; }
-#demo .m-capbar u, #demo .m-btn { display: inline-block; background: #fff; color: #000; border-radius: 999px; padding: 5px 11px; font-weight: 700; }
+#demo .m-btn { display: inline-block; background: #fff; color: #000; border-radius: 999px; padding: 5px 11px; font-weight: 700; }
 #demo .m-right { position: absolute; right: 0; top: 0; width: 50%; bottom: 46px; background: linear-gradient(150deg, #2a2235, #0c0b10); padding: 8px; overflow: hidden; }
 #demo .m-head { display: flex; justify-content: flex-end; gap: 5px; margin-bottom: 6px; }
 #demo .pill2 { display: inline-block; background: #ffffff1c; border: 1px solid #ffffff2a; border-radius: 999px; padding: 3px 8px; white-space: nowrap; transition: background .25s; }

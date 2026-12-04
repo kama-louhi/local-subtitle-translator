@@ -1,9 +1,9 @@
-"""Draws the app icon: a play triangle above two subtitle bars. Writes assets\app.ico and static\icon.ico."""
+"""Draws the app icon: a play triangle above two subtitle bars. Writes assets\app.ico and app\static\icon.ico."""
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 N = 1024
 
 
@@ -29,7 +29,7 @@ def draw():
 
 img = draw()
 sizes = [(s, s) for s in (16, 20, 24, 32, 40, 48, 64, 128, 256)]
-for out in (ROOT / "assets" / "app.ico", ROOT / "static" / "icon.ico"):
+for out in (ROOT / "assets" / "app.ico", ROOT / "app" / "static" / "icon.ico"):
     out.parent.mkdir(exist_ok=True)
     img.save(out, sizes=sizes)
 img.resize((256, 256), Image.LANCZOS).save(ROOT / "assets" / "preview.png")

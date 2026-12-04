@@ -1,4 +1,4 @@
--r requirements.txt
+-r ../requirements.txt
 # 只有要打包 exe 時才需要
 pyinstaller>=6.22
 pillow

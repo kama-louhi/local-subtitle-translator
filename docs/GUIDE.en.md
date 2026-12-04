@@ -1,6 +1,6 @@
 # Video Subtitle Translator: full guide
 
-[中文](GUIDE.md) | **English**　·　[Back to the short readme](README.en.md)
+[中文](GUIDE.md) | **English**　·　[Back to the short readme](../README.en.md)
 
 Paste a YouTube URL or pick a video file. The app transcribes **Japanese / English** speech and translates it into **Traditional Chinese or English**.
 Video on the left, line-by-line subtitles on the right, handy for learning Japanese while watching. It can run entirely on your own computer, or use Google Gemini for better quality.
@@ -48,7 +48,7 @@ The interface starts in Chinese: press the **gear icon**, then **介面語言 / 
 | Delete many, library, guide, settings | The four icons at the top right |
 
 ### On-screen text
-Press **Capture text** at the top right of the video, drag a box around the text, then add it to the list or replace a speech line with it (click the line or give a time range). Captures are listed under **On-screen text**; clicking one jumps to that frame and shows the box. Reading is local by default; Gemini can be chosen in Settings.
+Press **Capture text** at the top right of the video and drag a box around the text; on release it is read and added to **On-screen text**. To replace a speech line with it, press ⇄ on that capture, then click the line or give a time range. Clicking a capture jumps to that frame and shows the box. Reading is local by default; Gemini can be chosen in Settings.
 
 ### Editing
 Hover a line and press ✎ (or click its time) to change the text, translation or timing, or to redo just that line (local or Gemini). Nothing changes until you press **Save**.
@@ -87,8 +87,8 @@ Under **Settings → Storage folders**:
 ## For developers
 Build the exe (after running `setup.bat`, in PowerShell in the app folder):
 ```
-.venv\Scripts\python.exe -m pip install -r requirements-build.txt
-.venv\Scripts\python.exe build.py
+.venv\Scripts\python.exe -m pip install -r scripts\requirements-build.txt
+.venv\Scripts\python.exe scripts\build.py
 ```
 Then run `dist\YTTranslator\YTTranslator.exe` (keep the whole folder together). Log: `data\app.log`.
 
@@ -96,15 +96,15 @@ Environment variables: `WHISPER_MODEL` (default `large-v3-turbo`), `OLLAMA_MODEL
 
 | File | Content |
 |---|---|
-| `app.py` | Local web server (FastAPI) |
-| `pipeline.py` | Download, speech recognition, local translation |
-| `gemini.py` | Gemini correction and translation |
-| `shots.py` | On-screen text capture (RapidOCR) |
-| `storage.py`, `settings.py` | Folders and settings |
-| `progress.py` | Overall progress |
-| `desktop.py`, `build.py` | exe window and packaging |
-| `static/` | Interface (`i18n.js` holds the English strings) |
+| `app/app.py` | Local web server (FastAPI) |
+| `app/pipeline.py` | Download, speech recognition, local translation |
+| `app/gemini.py` | Gemini correction and translation |
+| `app/shots.py` | On-screen text capture (RapidOCR) |
+| `app/storage.py`, `app/settings.py` | Folders and settings |
+| `app/progress.py` | Overall progress |
+| `app/desktop.py`, `scripts/build.py` | exe window and packaging |
+| `app/static/` | Interface (`i18n.js` holds the English strings) |
 
 ## License
-[GPL-3.0](LICENSE) (pykakasi, used for Japanese readings, is GPL-3.0). Other packages and models keep their own licenses.
+[GPL-3.0](../LICENSE) (pykakasi, used for Japanese readings, is GPL-3.0). Other packages and models keep their own licenses.
 See [CHANGELOG.md](CHANGELOG.md) for versions.

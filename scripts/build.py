@@ -1,14 +1,15 @@
-"""Build dist\\YTTranslator\\YTTranslator.exe  (run: .venv\\Scripts\\python.exe build.py)"""
+"""Build dist\\YTTranslator\\YTTranslator.exe  (run: .venv\\Scripts\\python.exe scripts\\build.py)"""
 import site
 from pathlib import Path
 
 import PyInstaller.__main__
 
-ROOT = Path(__file__).resolve().parent
-args = [str(ROOT / "desktop.py"), "--name", "YTTranslator", "--noconsole", "--noconfirm", "--clean",
+ROOT = Path(__file__).resolve().parent.parent
+APP = ROOT / "app"
+args = [str(APP / "desktop.py"), "--paths", str(APP), "--name", "YTTranslator", "--noconsole", "--noconfirm", "--clean",
         "--icon", str(ROOT / "assets" / "app.ico"),
         "--distpath", str(ROOT / "dist"), "--workpath", str(ROOT / "build"), "--specpath", str(ROOT / "build"),
-        "--add-data", f"{ROOT / 'static'};static"]
+        "--add-data", f"{APP / 'static'};static"]
 for pkg in ("faster_whisper", "ctranslate2", "pykakasi", "opencc", "yt_dlp", "imageio_ffmpeg", "webview", "rapidocr"):
     args += ["--collect-all", pkg]
 for pkg in ("uvicorn",):

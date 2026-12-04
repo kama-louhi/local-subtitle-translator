@@ -1,6 +1,6 @@
 # 影片字幕翻譯：詳細說明
 
-**中文** | [English](GUIDE.en.md)　・　[回精簡說明](README.md)
+**中文** | [English](GUIDE.en.md)　・　[回精簡說明](../README.md)
 
 貼上 YouTube 網址或選擇影片檔，自動辨識**日文／英文**語音，翻譯成**繁體中文或英文**。
 左邊看影片、右邊看逐句字幕，適合邊看邊學日文。可以完全在自己電腦上執行；想要更好的品質，也可以選用 Google Gemini。
@@ -48,7 +48,7 @@
 各功能的動畫教學在右上「操作手冊」。介面語言在「設定」切換。
 
 ### 畫面文字
-按影片右上角「擷取畫面文字」→ 在畫面上拖曳框出文字 → 選「加到畫面文字」或「取代語音文字」。取代時可以直接點要換掉的句子，或指定時間範圍。結果列在「畫面文字」分頁；點一下會跳到那個畫面並標出框的範圍。預設用本機辨識，可在設定改成 Gemini。
+按影片右上角「擷取畫面文字」→ 在畫面上拖曳框出文字，放開就辨識並加到「畫面文字」分頁。要取代語音文字時，按清單中那一筆的 ⇄，再點要換掉的句子或指定時間範圍。點一下會跳到那個畫面並標出框的範圍。預設用本機辨識，可在設定改成 Gemini。
 
 ### 修改字幕
 滑鼠移到句子上按 ✎（或點左邊的時間）：改原文、譯文、起訖時間，或只對這句重新辨識／重翻（可選本機或 Gemini）。按「儲存」才套用。
@@ -87,8 +87,8 @@
 ## 開發者
 打包成 exe（先執行過 `setup.bat`，在程式資料夾開啟 PowerShell）：
 ```
-.venv\Scripts\python.exe -m pip install -r requirements-build.txt
-.venv\Scripts\python.exe build.py
+.venv\Scripts\python.exe -m pip install -r scripts\requirements-build.txt
+.venv\Scripts\python.exe scripts\build.py
 ```
 完成後執行 `dist\YTTranslator\YTTranslator.exe`（整個 `YTTranslator` 資料夾要放在一起），紀錄檔在 `data\app.log`。
 
@@ -96,15 +96,15 @@
 
 | 檔案 | 內容 |
 |---|---|
-| `app.py` | 本機網頁伺服器（FastAPI） |
-| `pipeline.py` | 下載、語音辨識、本機翻譯 |
-| `gemini.py` | Gemini 校正與翻譯 |
-| `shots.py` | 畫面文字擷取（RapidOCR） |
-| `storage.py`、`settings.py` | 存放資料夾與設定 |
-| `progress.py` | 整體進度計算 |
-| `desktop.py`、`build.py` | exe 視窗與打包 |
-| `static/` | 介面（`i18n.js` 是英文對照） |
+| `app/app.py` | 本機網頁伺服器（FastAPI） |
+| `app/pipeline.py` | 下載、語音辨識、本機翻譯 |
+| `app/gemini.py` | Gemini 校正與翻譯 |
+| `app/shots.py` | 畫面文字擷取（RapidOCR） |
+| `app/storage.py`、`app/settings.py` | 存放資料夾與設定 |
+| `app/progress.py` | 整體進度計算 |
+| `app/desktop.py`、`scripts/build.py` | exe 視窗與打包 |
+| `app/static/` | 介面（`i18n.js` 是英文對照） |
 
 ## 授權
-本專案以 [GPL-3.0](LICENSE) 授權（日文讀音使用的 pykakasi 是 GPL-3.0）。其他套件與模型依各自的授權。
+本專案以 [GPL-3.0](../LICENSE) 授權（日文讀音使用的 pykakasi 是 GPL-3.0）。其他套件與模型依各自的授權。
 版本紀錄見 [CHANGELOG.md](CHANGELOG.md)。

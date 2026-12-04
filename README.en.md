@@ -4,7 +4,7 @@
 
 Paste a YouTube URL or pick a video file. The app transcribes **Japanese / English** speech and translates it into **Traditional Chinese or English**. Video on the left, line-by-line subtitles on the right, handy for learning Japanese while watching.
 
-📖 Controls, settings and more troubleshooting: **[Full guide](GUIDE.en.md)**
+📖 Controls, settings and more troubleshooting: **[Full guide](docs/GUIDE.en.md)**
 
 ## Features
 - Runs on your own computer, or optionally uses Google Gemini
@@ -26,10 +26,10 @@ The interface starts in Chinese: press the **gear icon**, then **介面語言 / 
 ## Build an exe (optional)
 Double-click `setup.bat` to finish installing, then open PowerShell in the app folder and run:
 ```
-.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+.venv\Scripts\python.exe -m pip install -r scripts\requirements-build.txt
 ```
 ```
-.venv\Scripts\python.exe build.py
+.venv\Scripts\python.exe scripts\build.py
 ```
 Then run `dist\YTTranslator\YTTranslator.exe`. Keep the whole `YTTranslator` folder together.
 
@@ -50,4 +50,4 @@ Create an API key in [Google AI Studio](https://aistudio.google.com/apikey) and 
 | YouTube download fails | In the app folder run `.venv\Scripts\python.exe -m pip install -U yt-dlp` |
 
 ## License
-[GPL-3.0](LICENSE) · [Changelog](CHANGELOG.md)
+[GPL-3.0](LICENSE) · [Changelog](docs/CHANGELOG.md)

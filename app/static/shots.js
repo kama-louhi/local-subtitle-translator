@@ -113,8 +113,8 @@ async function startCapture() {
   $("#capLayer").hidden = false;
   $("#btnCapture").classList.add("on");
   resetBox();
-  const s = await (await fetch("/api/settings")).json();
-  cap.engine = s.ocr_engine === "gemini" && s.has_key ? "gemini" : "local";
+  cap.ready = fetch("/api/settings").then((r) => r.json())
+    .then((s) => { cap.engine = s.ocr_engine === "gemini" && s.has_key ? "gemini" : "local"; });
 }
 function resetBox() {
   cap.box = cap.start = null;
@@ -157,41 +157,40 @@ layer.addEventListener("pointerup", (e) => {
   if (r.w < 12 || r.h < 12) return resetBox();
   paint(r);
   cap.box = [(r.x - r.f.left) / r.f.width, (r.y - r.f.top) / r.f.height, r.w / r.f.width, r.h / r.f.height];
-  $("#capBar").hidden = false;
-  $("#capHint").textContent = cap.engine === "gemini" ? "使用 Gemini 辨識" : "使用本機辨識";
+  readBox();
 });
 
 $("#capRedo").onclick = resetBox;
 $("#capCancel").onclick = endCapture;
 document.addEventListener("keydown", (e) => { if (e.code === "Escape" && cap.on) endCapture(); });
-document.querySelectorAll("#capBar [data-action]").forEach((b) => {
-  b.onclick = async () => {
-    const job = state.job.id, [x, y, w, h] = cap.box;
+async function readBox() {  // recognize the boxed text and put it straight into the on-screen text list
+  const job = state.job.id, [x, y, w, h] = cap.box, t = video.currentTime;
+  cap.busy = true;
+  $("#capBar").hidden = true;
+  $("#capHint").textContent = "辨識中…";
+  try {
+    await cap.ready;
+    if (cap.engine !== "gemini") $("#capHint").textContent = "辨識中…（本機第一次要載入模型，約需 10～30 秒）";
     const fd = new FormData();
-    Object.entries({ t: video.currentTime, x, y, w, h, engine: cap.engine }).forEach(([k, v]) => fd.append(k, v));
-    cap.busy = true;
-    $("#capBar").hidden = true;
-    $("#capHint").textContent = cap.engine === "gemini" ? "辨識中…" : "辨識中…（本機第一次要載入模型，約需 10～30 秒）";
-    try {
-      const r = await fetch(`/api/jobs/${job}/shots`, { method: "POST", body: fd });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "擷取失敗");
-      cap.busy = false;
-      endCapture();
-      if (state.job.id !== job) return;
-      await loadShots(job);
-      setTab("shots");
-      showShot(j.shot);
-      shotsEl.querySelector(`[data-id="${j.shot.id}"]`)?.scrollIntoView({ block: "center" });
-      if (j.note) alert(tr(j.note));
-      if (b.dataset.action === "replace") openReplace(j.shot);
-    } catch (err) {
-      cap.busy = false;
-      $("#capBar").hidden = false;
-      $("#capHint").textContent = "❌ " + tr(err.message);
-    }
-  };
-});
+    Object.entries({ t, x, y, w, h, engine: cap.engine }).forEach(([k, v]) => fd.append(k, v));
+    const r = await fetch(`/api/jobs/${job}/shots`, { method: "POST", body: fd });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "擷取失敗");
+    cap.busy = false;
+    endCapture();
+    if (state.job.id !== job) return;
+    await loadShots(job);
+    setTab("shots");
+    showShot(j.shot);
+    shotsEl.querySelector(`[data-id="${j.shot.id}"]`)?.scrollIntoView({ block: "center" });
+    if (j.note) alert(tr(j.note));
+  } catch (err) {
+    cap.busy = false;
+    $("#capBar").hidden = false;
+    $("#capHint").textContent = "❌ " + tr(err.message);
+  }
+}
+$("#capRetry").onclick = readBox;
 
 // ------------------------------------------------------------ edit dialog
 const dlgShot = $("#dlgShot");

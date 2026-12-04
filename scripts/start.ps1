@@ -1,7 +1,9 @@
 ﻿# Starts the program; installs the environment first if needed.
 $ErrorActionPreference = "Continue"
-Set-Location -LiteralPath $PSScriptRoot
-$venvPython = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location -LiteralPath $root
+$venvPython = Join-Path $root ".venv\Scripts\python.exe"
+$env:PYTHONPATH = Join-Path $root "app"
 
 $ready = Test-Path ".venv\installed.ok"
 if (-not $ready -and (Test-Path $venvPython)) {  # an environment made by hand counts too
@@ -18,5 +20,5 @@ if (-not $ready) {
 & $venvPython -c "import desktop; desktop.start_ollama()"
 
 Start-Process "http://localhost:8765"
-& $venvPython -m uvicorn app:app --host 127.0.0.1 --port 8765
+& $venvPython -m uvicorn app:app --app-dir app --host 127.0.0.1 --port 8765
 exit $LASTEXITCODE

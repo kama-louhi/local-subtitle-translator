@@ -8,7 +8,7 @@ def _home():
     if os.environ.get("YTT_HOME"):
         return Path(os.environ["YTT_HOME"])
     if not getattr(sys, "frozen", False):
-        return Path(__file__).resolve().parent
+        return Path(__file__).resolve().parent.parent  # the project folder, above app/
     exe_dir = Path(sys.executable).resolve().parent
     # built inside the project (project\dist\YTTranslator\): share the project's library and settings
     if exe_dir.parent.name.lower() == "dist" and (exe_dir.parent.parent / "data").is_dir():

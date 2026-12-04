@@ -2,16 +2,16 @@
 (() => {  // own scope: app.js and shots.js share the global one
 const dlgHelp = $("#dlgHelp"), stage = $("#demo");
 
-const line = (id, time, ja, zh) => `<div class="m-line" id="${id}"><b>${time}</b><span>${ja}<i>${zh}</i></span><em class="m-pen">✎</em></div>`;
+const line = (id, time, ja, zh, icon = "✎") => `<div class="m-line" id="${id}"><b>${time}</b><span>${ja}<i>${zh}</i></span><em class="m-pen">${icon}</em></div>`;
 const bar = `<div class="m-bar"><u id="mBack">⟲5</u><u id="mPlay">▶</u><u id="mFwd">5⟳</u><s></s><u id="mSpeed" class="pill2">1×</u><u id="mSingle" class="pill2">只播該句</u>
   <div class="m-menu" id="mMenu"><u>4×</u><u id="m2x">2×</u><u>1×</u><u>0.5×</u><u>0.25×</u></div></div>`;
 const video = `<div class="m-video"><div class="m-cap" id="mText">ねこがいた！</div><div class="m-box" id="mBox"></div>
-  <u class="m-capbtn" id="mCapBtn">⛶ 擷取畫面文字</u><div class="m-capbar" id="mCapBar"><u id="mAdd">加到畫面文字</u><u id="mRep">取代語音文字</u></div></div>`;
+  <u class="m-capbtn" id="mCapBtn">⛶ 擷取畫面文字</u></div>`;
 const lines = line("l1", "0:00.9", "今日はいい天気", "今天天氣真好") + line("l2", "0:04.5", "さんぽにいこう", "去散步吧") + line("l3", "0:08.1", "花が咲いた", "花開了");
 const screen = (right) => `<div class="m-left">${video}</div><div class="m-right">${right}</div>${bar}`;
 const speech = `<div class="m-head"><u id="mAll" class="pill2">翻譯</u><u id="mTr" class="pill2">中 / EN</u><u id="mPick" class="pill2"><svg viewBox="0 0 24 24"><path d="M3 5.5 4.4 4l1.6 1.6L9.1 2.5 10.5 4 6 8.5 3 5.5zM3 15.5 4.4 14 6 15.6l3.1-3.1L10.5 14 6 18.5l-3-3zM13 5h8v2h-8V5zm0 10h8v2h-8v-2z"/></svg></u><u id="mLib" class="pill2"><svg viewBox="0 0 24 24"><path d="M4 6H2v14a2 2 0 0 0 2 2h14v-2H4V6zm16-4H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-8 12.5v-9l6 4.5-6 4.5z"/></svg></u><u id="mGear" class="pill2">⚙</u><u id="mNew" class="pill2 on">＋ 新增</u></div>
   <div class="m-tabs"><u id="tSpeech" class="on">語音文字</u><u id="tShot">畫面文字</u></div><div id="mList">${lines}</div>
-  <div id="mShots">${line("s1", "0:06.2", "ねこがいた！", "有貓！")}</div><div class="m-pickbar" id="mPickBar">已選 1 句<u id="mDel">刪除所選</u></div>`;
+  <div id="mShots">${line("s1", "0:06.2", "ねこがいた！", "有貓！", "⇄")}</div><div class="m-pickbar" id="mPickBar">已選 1 句<u id="mDel">刪除所選</u></div>`;
 const pop = (id, title, body) => `<div class="m-pop" id="${id}"><h4>${title}</h4>${body}</div>`;
 
 const on = (sel, cls = "on") => () => stage.querySelectorAll(sel).forEach((e) => e.classList.add(cls));
@@ -58,16 +58,16 @@ const TOPICS = [
   { name: "擷取畫面文字", html: screen(speech),
     steps: [
       { at: "#mCapBtn", say: "按影片右上角「擷取畫面文字」，影片會暫停。", run: on("#mCapBtn") },
-      { at: "#mText", drag: true, say: "在畫面上拖曳，把整行字框起來。", run: on("#mBox") },
-      { at: "#mAdd", say: "按「加到畫面文字」。預設用本機辨識，可在設定改成 Google。", before: on("#mCapBar"), run: all(off("#mCapBar"), off("#mBox"), off("#mCapBtn"), off("#tSpeech"), on("#tShot"), on("#mList", "hide"), on("#mShots")) },
+      { at: "#mText", drag: true, say: "在畫面上拖曳框住整行字，放開就自動辨識。", run: on("#mBox") },
+      { at: "#tShot", say: "結果直接加到「畫面文字」。預設用本機辨識，可在設定改成 Google。", run: all(off("#mBox"), off("#mCapBtn"), off("#tSpeech"), on("#tShot"), on("#mList", "hide"), on("#mShots")) },
       { at: "#s1 span", say: "點畫面文字：跳到那一格、暫停，並標出當時框的位置。", run: all(on("#s1", "active"), on("#mBox")) },
     ] },
   { name: "取代語音文字",
     html: screen(speech) + pop("pRep", "取代語音文字", `<div class="m-input">ねこがいた！</div><u id="mWay1" class="m-btn">方法一：去點選句子</u><u class="pill2">方法二：指定開始～結束時間</u>`),
     steps: [
-      { at: "#mCapBtn", say: "擷取並框好畫面上的字。", run: all(on("#mCapBtn"), on("#mBox"), on("#mCapBar")) },
-      { at: "#mRep", say: "按「取代語音文字」。畫面文字清單裡的 ⇄ 按鈕也可以。", run: all(off("#mCapBar"), off("#mBox"), off("#mCapBtn"), on("#pRep")) },
-      { at: "#mWay1", say: "選一種方法：直接點句子，或指定時間範圍。", run: all(off("#pRep"), on("#mList", "choosing")) },
+      { at: "#tShot", say: "先擷取畫面文字，再打開「畫面文字」清單。", run: all(off("#tSpeech"), on("#tShot"), on("#mList", "hide"), on("#mShots")) },
+      { at: "#s1 em", say: "按那一筆的 ⇄「取代語音文字」。", before: on("#s1", "hover"), run: on("#pRep") },
+      { at: "#mWay1", say: "選一種方法：直接點句子，或指定時間範圍。", run: all(off("#pRep"), off("#mShots"), off("#tShot"), on("#tSpeech"), off("#mList", "hide"), on("#mList", "choosing")) },
       { at: "#l2 span", say: "點要換掉的那一句，確認後就取代（時間不變）。", run: all(off("#mList", "choosing"), text("#l2 span", "ねこがいた！"), on("#l2", "active")) },
     ] },
   { name: "片庫與設定",
