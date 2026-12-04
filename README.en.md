@@ -4,6 +4,8 @@
 
 Paste a YouTube URL or pick a video file. The app transcribes **Japanese / English** speech and translates it into **Traditional Chinese or English**. Video on the left, line-by-line subtitles on the right, handy for learning Japanese while watching.
 
+📖 Controls, settings and more troubleshooting: **[Full guide](GUIDE.en.md)**
+
 ## Features
 - Runs on your own computer, or optionally uses Google Gemini
 - Kana / romaji readings, click a line to jump, single-line playback, playback speed
