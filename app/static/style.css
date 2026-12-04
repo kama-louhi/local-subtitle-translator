@@ -53,7 +53,7 @@ html, body { overflow: hidden; }
 @keyframes bezel { 0% { opacity: 1; transform: scale(.7); } 100% { opacity: 0; transform: scale(1.7); } }
 
 /* speed button and its menu (opens upwards) */
-#speedBox { position: relative; }
+#speedBox, #skipBox { position: relative; }
 #btnSpeed { min-width: 62px; font-weight: 700; font-variant-numeric: tabular-nums;
   transition: background .25s, color .25s, border-color .25s; }
 #btnSpeed .roll { display: block; height: 1.4em; line-height: 1.4em; overflow: hidden; }
@@ -62,14 +62,14 @@ html, body { overflow: hidden; }
 #btnSpeed.changed #speedLabel { animation: speed-roll .35s cubic-bezier(.34, 1.56, .64, 1); }
 @keyframes speed-pop { 40% { transform: scale(1.18); box-shadow: 0 0 0 6px #ffffff33; } }
 @keyframes speed-roll { from { transform: translateY(100%); } }
-#speedMenu { position: absolute; bottom: calc(100% + 10px); left: 50%; z-index: 5; min-width: 130px; padding: 6px;
+#speedMenu, #skipMenu { position: absolute; bottom: calc(100% + 10px); left: 50%; z-index: 5; min-width: 130px; padding: 6px;
   display: flex; flex-direction: column; background: #1c1c20f2; border: 1px solid #ffffff22; border-radius: 12px;
   box-shadow: 0 8px 30px #000a; transform-origin: bottom center; transform: translate(-50%, 8px) scale(.92);
   opacity: 0; visibility: hidden; transition: opacity .18s, transform .18s, visibility .18s; }
-#speedBox.open #speedMenu { opacity: 1; visibility: visible; transform: translate(-50%, 0) scale(1); }
-#speedMenu button { background: none; border: 0; border-radius: 8px; padding: 8px 14px; text-align: left; font-size: 13px; white-space: nowrap; }
-#speedMenu button:hover { background: #ffffff1f; }
-#speedMenu button.on { background: #fff; color: #000; font-weight: 700; }
+#speedBox.open #speedMenu, #skipBox.open #skipMenu { opacity: 1; visibility: visible; transform: translate(-50%, 0) scale(1); }
+#speedMenu button, #skipMenu button { background: none; border: 0; border-radius: 8px; padding: 8px 14px; text-align: left; font-size: 13px; white-space: nowrap; }
+#speedMenu button:hover, #skipMenu button:hover { background: #ffffff1f; }
+#speedMenu button.on, #skipMenu button.on { background: #fff; color: #000; font-weight: 700; }
 
 /* ---------------- right ---------------- */
 #right { position: relative; display: flex; flex-direction: column; min-width: 0;
@@ -194,7 +194,8 @@ dialog a { color: #8ab4ff; }
 #ctrlRow .pill { font-size: 17px; padding: 12px 24px; }
 #btnSpeed { min-width: 92px; }
 #speedMenu { min-width: 170px; }
-#speedMenu button { font-size: 16px; padding: 11px 18px; }
+#skipMenu { min-width: 120px; }
+#speedMenu button, #skipMenu button { font-size: 16px; padding: 11px 18px; }
 #time { font-size: 17px; margin-left: 6px; }
 #vol { width: 150px; height: 26px; }
 

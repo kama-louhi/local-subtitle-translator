@@ -79,17 +79,26 @@
       <div id="ctrlRow">
         <div class="grp">
           <button id="btnBack" class="ic" title="回放 5 秒 (←)">
-            <svg viewBox="0 0 24 24"><path d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/><text x="12" y="16.5" text-anchor="middle" font-size="7" font-weight="700">5</text></svg>
+            <svg viewBox="0 0 24 24"><path d="M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/><text x="12" y="16.5" text-anchor="middle" class="skipNum" font-size="7" font-weight="700">5</text></svg>
           </button>
           <button id="btnPlay" class="ic big" title="播放 / 暫停 (空白鍵)">
             <svg viewBox="0 0 24 24"><path id="playPath"/></svg>
           </button>
           <button id="btnFwd" class="ic" title="快進 5 秒 (→)">
-            <svg viewBox="0 0 24 24"><path d="M12 5V2l5 4-5 4V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z"/><text x="12" y="16.5" text-anchor="middle" font-size="7" font-weight="700">5</text></svg>
+            <svg viewBox="0 0 24 24"><path d="M12 5V2l5 4-5 4V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z"/><text x="12" y="16.5" text-anchor="middle" class="skipNum" font-size="7" font-weight="700">5</text></svg>
           </button>
           <span id="time">0:00 / 0:00</span>
         </div>
         <div class="grp">
+          <div id="skipBox">
+            <div id="skipMenu" role="menu" aria-label="快進／回放秒數">
+              <button type="button" data-sec="10">10 秒</button>
+              <button type="button" data-sec="5">5 秒</button>
+              <button type="button" data-sec="2">2 秒</button>
+              <button type="button" data-sec="1">1 秒</button>
+            </div>
+            <button id="btnSkipSet" class="ic" title="快進／回放秒數" aria-haspopup="menu"><svg viewBox="0 0 24 24"><path d="M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8-6.6 1.4-1.4c-.4-.5-.9-1-1.4-1.4L17.6 6A9 9 0 1 0 21 13c0-2.1-.7-4.1-2-5.6zM12 20a7 7 0 1 1 0-14 7 7 0 0 1 0 14z"/></svg></button>
+          </div>
           <div id="speedBox">
             <div id="speedMenu" role="menu" aria-label="播放速度">
               <button type="button" data-rate="4">4×</button>

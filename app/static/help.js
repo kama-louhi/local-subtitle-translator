@@ -3,7 +3,7 @@
 const dlgHelp = $("#dlgHelp"), stage = $("#demo");
 
 const line = (id, time, ja, zh, icon = "✎") => `<div class="m-line" id="${id}"><b>${time}</b><span>${ja}<i>${zh}</i></span><em class="m-pen">${icon}</em></div>`;
-const bar = `<div class="m-bar"><u id="mBack">⟲5</u><u id="mPlay">▶</u><u id="mFwd">5⟳</u><s></s><u id="mSpeed" class="pill2">1×</u><u id="mSingle" class="pill2">只播該句</u>
+const bar = `<div class="m-bar"><u id="mBack">⟲5</u><u id="mPlay">▶</u><u id="mFwd">5⟳</u><s></s><u id="mSkip" class="pill2">⏱</u><u id="mSpeed" class="pill2">1×</u><u id="mSingle" class="pill2">只播該句</u>
   <div class="m-menu" id="mMenu"><u>4×</u><u id="m2x">2×</u><u>1×</u><u>0.5×</u><u>0.25×</u></div></div>`;
 const video = `<div class="m-video"><div class="m-cap" id="mText">ねこがいた！</div><div class="m-box" id="mBox"></div>
   <u class="m-capbtn" id="mCapBtn">⛶ 擷取畫面文字</u></div>`;
@@ -30,7 +30,8 @@ const TOPICS = [
   { name: "播放控制", html: screen(speech),
     steps: [
       { at: "#mPlay", say: "播放／暫停（空白鍵，或直接點影片）。", run: text("#mPlay", "❚❚") },
-      { at: "#mFwd", say: "快進、回放 5 秒（鍵盤 → ←）。", run: () => {} },
+      { at: "#mFwd", say: "快進、回放（鍵盤 → ←）。", run: () => {} },
+      { at: "#mSkip", say: "按碼錶圖示選秒數：1、2、5、10 秒。", run: all(on("#mSkip"), text("#mBack", "⟲10"), text("#mFwd", "10⟳")) },
       { at: "#mSpeed", say: "按倍速鈕，清單往上拉出。", run: on("#mMenu") },
       { at: "#m2x", say: "可選 0.25～4 倍（S 鍵切換 1× / 2×）。", run: all(off("#mMenu"), text("#mSpeed", "2×"), on("#mSpeed")) },
       { at: "#mSingle", say: "「只播該句」亮著時，點字幕只播那一句；關掉就繼續往下播。", run: on("#mSingle") },

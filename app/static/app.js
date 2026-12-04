@@ -208,8 +208,33 @@ const playPause = () => {
 };
 $("#btnPlay").onclick = playPause;
 video.onclick = playPause;
-$("#btnBack").onclick = () => skip(-5);
-$("#btnFwd").onclick = () => skip(5);
+let skipSec = [1, 2, 5, 10].includes(+localStorage.skipSec) ? +localStorage.skipSec : 5;
+function skip(direction) {  // -1 back, 1 forward
+  if (!video.duration) return;
+  state.stopAt = null;
+  video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + direction * skipSec));
+}
+$("#btnBack").onclick = () => skip(-1);
+$("#btnFwd").onclick = () => skip(1);
+const skipBox = $("#skipBox");
+function showSkip() {
+  document.querySelectorAll(".skipNum").forEach((el) => (el.textContent = skipSec));
+  $("#skipMenu").querySelectorAll("button").forEach((b) => b.classList.toggle("on", +b.dataset.sec === skipSec));
+  $("#btnBack").title = tr(`回放 ${skipSec} 秒 (←)`);
+  $("#btnFwd").title = tr(`快進 ${skipSec} 秒 (→)`);
+}
+$("#btnSkipSet").onclick = () => skipBox.classList.toggle("open");
+$("#skipMenu").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  skipSec = +b.dataset.sec;
+  localStorage.skipSec = skipSec;
+  showSkip();
+  skipBox.classList.remove("open");
+});
+document.addEventListener("pointerdown", (e) => { if (!skipBox.contains(e.target)) skipBox.classList.remove("open"); });
+document.addEventListener("keydown", (e) => { if (e.code === "Escape") skipBox.classList.remove("open"); });
+showSkip();
 video.onplay = video.onpause = video.onemptied = drawPlayButton;
 drawPlayButton();
 
@@ -287,8 +312,8 @@ seek.addEventListener("pointerdown", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.target.matches("input, select, textarea") || document.querySelector("dialog[open]")) return;
   if (e.code === "Space") { e.preventDefault(); playPause(); }
-  else if (e.code === "ArrowLeft") { e.preventDefault(); skip(-5); }
-  else if (e.code === "ArrowRight") { e.preventDefault(); skip(5); }
+  else if (e.code === "ArrowLeft") { e.preventDefault(); skip(-1); }
+  else if (e.code === "ArrowRight") { e.preventDefault(); skip(1); }
   else if (e.code === "KeyS") toggle2x();
   else if (e.code === "KeyM") video.muted = !video.muted;
   else if (e.code === "KeyF") $("#btnFull").click();

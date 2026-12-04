@@ -39,7 +39,7 @@ The interface starts in Chinese: press the **gear icon**, then **介面語言 / 
 | Action | How |
 |---|---|
 | Play / pause | Play button, click the video, Space |
-| Back / forward 5 s | Buttons, ← / → |
+| Back / forward | Buttons, ← / →; the stopwatch icon picks 1, 2, 5 or 10 s (default 5) |
 | Playback speed | Speed button list; `S` toggles 1× / 2× |
 | Mute / full screen | `M` / `F` |
 | One line / keep playing | Button at the bottom |

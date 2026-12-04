@@ -1,5 +1,11 @@
 # 版本紀錄 / Changelog
 
+## 1.0.2（2026-12-04）
+- 修正快進／回放按鈕與 ← → 鍵沒有反應
+  *Fixed the skip buttons and ← → keys doing nothing*
+- 可選快進／回放秒數：1、2、5、10 秒
+  *Choose the skip length: 1, 2, 5 or 10 s*
+
 ## 1.0.1（2026-12-04）
 - 擷取畫面文字：框完放開就直接加到「畫面文字」；要取代語音文字改按清單裡的 ⇄
   *Capture text: the box goes straight to On-screen text; use ⇄ in the list to replace a speech line*
