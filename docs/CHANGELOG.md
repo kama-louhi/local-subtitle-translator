@@ -5,6 +5,12 @@
   *Songs losing most lines: new audio type option (Auto / Speech / Song)*
 - 修正卡拉OK特效的原生字幕被拆成上千行
   *Fixed karaoke-style uploader subtitles turning into thousands of lines*
+- 逐字長出的字幕會合併；整理後仍然太亂就自動改用語音辨識
+  *Character-by-character captions are merged; tracks that stay unreadable fall back to speech recognition*
+- 影片裡日文、英文混著講時分段辨識，不再整段漏掉
+  *Videos mixing Japanese and English are recognized section by section instead of losing one language*
+- 記住音量、靜音、播放速度和「有原生字幕就直接用」
+  *Volume, mute, playback speed and the uploaded-subtitles choice are remembered*
 
 ## 1.0.4（2026-12-04）
 - 處理中或排隊中的影片可以直接刪除，會停止處理並清掉檔案

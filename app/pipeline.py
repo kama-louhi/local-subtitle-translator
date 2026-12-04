@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
 from pathlib import Path
 
 import requests
@@ -323,9 +324,18 @@ def _pick_sub_lang(subs, want, video_lang):
 _KANJI = re.compile(r"[一-鿿々]")
 
 
+def _compact(text):
+    return "".join(text.replace("\u200b", "").split())
+
+
+def _overlaps(x, y):
+    """y is on screen for most of the time x is."""
+    return min(x[1], y[1]) - max(x[0], y[0]) > 0.7 * (x[1] - x[0])
+
+
 def _merge_karaoke(cues):
-    """Karaoke-style subtitles redraw each line many times (colour sweep, several layers) and often add a
-    kana reading above it. -> one cue per line. Ordinary subtitles come back unchanged.
+    """Karaoke-style subtitles redraw each line many times (colour sweep, several layers), reveal it a few
+    characters at a time, and often add a kana reading above it. -> one cue per line. Ordinary subtitles come back unchanged.
     cues: (start, end, text, position)"""
     cues = sorted(cues, key=lambda c: c[0])
     lines, latest = [], {}
@@ -339,6 +349,15 @@ def _merge_karaoke(cues):
         else:
             latest[key] = line = [a, b, key[1], pos]
             lines.append(line)
+    grown, showing = [], {}  # a line revealed bit by bit: keep only its longest form
+    for line in lines:
+        prev = showing.get(line[3])
+        if prev and line[0] <= prev[1] + 0.3 and _compact(line[2]).startswith(_compact(prev[2])):
+            prev[1], prev[2] = max(prev[1], line[1]), line[2]
+        else:
+            showing[line[3]] = line
+            grown.append(line)
+    lines = grown
     if len(cues) < 3 * len(lines):
         return [c[:3] for c in cues]
     kanji = {}  # position -> share of its lines that contain kanji
@@ -347,10 +366,14 @@ def _merge_karaoke(cues):
         kanji[pos] = sum(bool(_KANJI.search(x[2])) for x in track) / len(track)
 
     def is_reading(x):
-        return kanji[x[3]] < 0.1 and any(
-            kanji[y[3]] > 0.4 and min(x[1], y[1]) - max(x[0], y[0]) > 0.7 * (x[1] - x[0]) for y in lines)
+        return kanji[x[3]] < 0.1 and any(kanji[y[3]] > 0.4 and _overlaps(x, y) for y in lines)
 
-    return [tuple(x[:3]) for x in lines if not is_reading(x)]
+    kept = []
+    for x in lines:  # the same words drawn at a second position (shadow, glow) count once
+        if not is_reading(x) and not any(
+                y[3] != x[3] and _compact(y[2]) == _compact(x[2]) and _overlaps(x, y) for y in kept):
+            kept.append(x)
+    return [tuple(x[:3]) for x in kept]
 
 
 def _parse_json3(raw):
@@ -378,9 +401,9 @@ def _parse_vtt(raw):
             if m:
                 text = "\n".join(lines[i + 1:])
                 if text.strip():
-                    out.append((sec(m[1]), sec(m[2]), text))
+                    out.append((sec(m[1]), sec(m[2]), text, None))
                 break
-    return out
+    return _merge_karaoke(out)
 
 
 def _to_segments(cues, lang):
@@ -400,9 +423,19 @@ def _to_segments(cues, lang):
     return segs
 
 
+def _messy(segs):
+    """Effects we could not tidy up: the track is mostly split-second flashes or one or two characters."""
+    if len(segs) < 30:
+        return False
+    flashes = sum(s["end"] - s["start"] < 0.5 for s in segs)
+    scraps = sum(len(_compact(s["text"])) <= 2 for s in segs)
+    return max(flashes, scraps) > 0.5 * len(segs)
+
+
 def fetch_subtitles(job):
     """Use subtitles the uploader provided (not YouTube's auto captions). True if segments were filled."""
     job["subs"] = ""
+    job.pop("cc_rejected", None)
     src = job["source"].strip().strip('"')
     if not job.get("use_subs", True) or not re.match(r"^https?://", src):
         return False
@@ -426,6 +459,11 @@ def fetch_subtitles(job):
         print("[subs] unavailable:", e)
         return False
     if not segs:
+        return False
+    if _messy(segs):
+        print(f"[subs] {key}: {len(segs)} unreadable lines, using speech recognition instead")
+        job["cc_rejected"] = True
+        save_job(job)
         return False
     job.update(lang=lang, segments=segs, subs=key, duration=info.get("duration"))
     save_job(job)
@@ -467,6 +505,57 @@ def _transcribe_song(model, media, opts):
     return segments, info, skip, len(audio) / 16000
 
 
+# ---------------------------------------------------------------- Japanese and English in one video
+# Whisper picks one language per file and silently drops (or mangles) long stretches of the other one.
+def _language_runs(job, model, audio, wanted):
+    """-> (main language, [(first sample, last sample, language)]) when both Japanese and English are clearly
+    spoken, otherwise None (the video is then recognized in one go, as usual)."""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+    if wanted not in (None, "ja", "en"):
+        return None
+    pieces = get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=500, speech_pad_ms=300))
+    set_stage(job, "transcribe", 0, "檢查有沒有夾雜其他語言…")
+    labels, spoken, last_save = [], {}, time.time()
+    for i, c in enumerate(pieces):
+        label = None
+        if c["end"] - c["start"] >= 16000:  # under a second the guess is unreliable
+            probs = dict(model.detect_language(audio[c["start"]:c["end"]])[2])
+            label = next((k for k in ("ja", "en") if probs.get(k, 0) >= 0.8), None)
+        if label:
+            spoken[label] = spoken.get(label, 0) + c["end"] - c["start"]
+        labels.append(label)
+        if time.time() - last_save > 1.0:
+            last_save = time.time()
+            job["progress"] = (i + 1) / len(pieces) * 0.2
+            save_job(job)
+    if len(spoken) < 2:
+        return None
+    main = wanted or max(spoken, key=spoken.get)
+    current = next(x for x in labels if x)
+    runs = []
+    for c, label in zip(pieces, labels):  # unsure pieces stay with what came before them
+        current = label or current
+        if runs and runs[-1][2] == current:
+            runs[-1][1] = c["end"]
+        else:
+            runs.append([c["start"], c["end"], current])
+    return main, [tuple(r) for r in runs]
+
+
+def _transcribe_runs(model, audio, runs, opts):
+    for a, b, lang in runs:
+        segments, _info = model.transcribe(audio[a:b], vad_filter=True, vad_parameters={"min_silence_duration_ms": 500},
+                                           **dict(opts, language=lang))
+        for s in segments:
+            if not _MADE_UP.match(s.text.strip()):
+                yield SimpleNamespace(start=a / 16000 + s.start, end=min(a / 16000 + s.end, b / 16000), text=s.text, lang=lang)
+
+
+def line_lang(job, seg):
+    """Language of one line: lines in the video's other language carry their own."""
+    return seg.get("lang") or job.get("lang")
+
+
 def transcribe(job):
     set_stage(job, "transcribe", 0, "載入語音辨識模型…（第一次會下載約 1.6 GB）")
     model, dev = _load_whisper()
@@ -474,13 +563,23 @@ def transcribe(job):
     lang = None if lang in (None, "", "auto") else lang
     opts = {"language": lang, "condition_on_previous_text": False, "beam_size": 5}
     song = song_mode(job)
+    mixed = None
     if song:
         segments, info, offset, duration = _transcribe_song(model, job["media"], opts)
+        main = info.language
     else:
-        segments, info = model.transcribe(job["media"], vad_filter=True,
-                                          vad_parameters={"min_silence_duration_ms": 500}, **opts)
-        offset, duration = 0.0, info.duration
-    job["lang"] = info.language
+        from faster_whisper.audio import decode_audio
+        audio = decode_audio(job["media"], sampling_rate=16000)
+        offset, duration = 0.0, len(audio) / 16000
+        mixed = _language_runs(job, model, audio, lang)
+        if mixed:
+            main, runs = mixed
+            segments = _transcribe_runs(model, audio, runs, opts)
+        else:
+            segments, info = model.transcribe(audio, vad_filter=True,
+                                              vad_parameters={"min_silence_duration_ms": 500}, **opts)
+            main = info.language
+    job["lang"] = main
     job["duration"] = duration
     job["segments"] = []
     set_stage(job, "transcribe", 0, f"辨識歌詞中（{dev}）…" if song else f"辨識語音中（{dev}）…")
@@ -490,7 +589,10 @@ def transcribe(job):
         if not text or (song and (s.end - s.start < 0.3 or _MADE_UP.match(text))):
             continue
         seg = {"id": len(job["segments"]), "start": round(s.start + offset, 2), "end": round(s.end + offset, 2), "text": text}
-        if job["lang"] == "ja":
+        spoken = s.lang if mixed else job["lang"]
+        if spoken != job["lang"]:
+            seg["lang"] = spoken
+        if spoken == "ja":
             seg["words"] = readings(text)
         job["segments"].append(seg)
         job["progress"] = min((s.end + offset) / max(duration, 1), 1.0)
@@ -673,11 +775,13 @@ def translate(job):
     if not segs:
         return
     target = target_of(job)
-    if target == "en" and job.get("lang") == "en":  # already English: nothing to translate
+    if target == "en":
         for s in segs:
-            s.setdefault("zh", s["text"])
-        save_job(job)
-        return
+            if line_lang(job, s) == "en":  # already English: nothing to translate
+                s.setdefault("zh", s["text"])
+        if all("zh" in s for s in segs):
+            save_job(job)
+            return
     model = pick_model()
     _ensure_ollama_model(job, model)
     src_name = {"ja": "Japanese", "en": "English"}.get(job.get("lang"), "the source language")
@@ -773,10 +877,12 @@ def _whisper_clip(job, start, end):
     if free_vram_mb() < 2500:  # Whisper needs about 2 GB: only then unload the translation model
         pick_model()
     model, _ = _load_whisper()
+    mid = (start + end) / 2
+    lang = next((line_lang(job, s) for s in job.get("segments", []) if s["start"] <= mid < s["end"]), job.get("lang"))
     try:
-        segments, _info = model.transcribe(str(wav), language=job.get("lang"), vad_filter=False,
+        segments, _info = model.transcribe(str(wav), language=lang, vad_filter=False,
                                            condition_on_previous_text=False, beam_size=5)
-        joiner = "" if job.get("lang") == "ja" else " "
+        joiner = "" if lang == "ja" else " "
         return joiner.join(s.text.strip() for s in segments).strip()
     finally:
         del model
@@ -828,7 +934,7 @@ def save_line(job, index, start, end, text, zh):
     if text != seg["text"]:
         seg.pop("alt", None)  # translations into the other language belong to the old wording
     seg.update(start=round(start, 2), end=round(end, 2), text=text, zh=zh, asr=text, g=1, edited=1)
-    if job.get("lang") == "ja":
+    if "ja" in (job.get("lang"), seg.get("lang")):
         seg["words"] = readings(text)
     segs.sort(key=lambda s: s["start"])
     for i, s in enumerate(segs):

@@ -80,6 +80,8 @@ Under **Settings → Storage folders**:
 | YouTube download fails | Often after site changes: `.venv\Scripts\python.exe -m pip install -U yt-dlp` |
 
 ## Known limits
+- Mixed Japanese/English is only separated at pauses, for stretches of about a second or more; single English words inside a sentence and English in songs are not detected separately
+- Uploaded subtitles with heavy effects that cannot be tidied up are replaced by speech recognition; the title then shows **Messy CC, used speech**
 - Songs are recognized less accurately than speech. Choose **Audio type → Song** when adding (Auto follows YouTube's Music category)
 - Japanese and English videos only
 - Live streams must have ended and have an archive

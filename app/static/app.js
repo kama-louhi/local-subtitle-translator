@@ -238,7 +238,8 @@ showSkip();
 video.onplay = video.onpause = video.onemptied = drawPlayButton;
 drawPlayButton();
 
-const setRate = (r) => { video.playbackRate = r; };
+// defaultPlaybackRate too: loading another video would otherwise put the speed back to 1
+const setRate = (r) => { video.defaultPlaybackRate = video.playbackRate = r; localStorage.rate = r; };
 const toggle2x = () => setRate(video.playbackRate === 2 ? 1 : 2);
 function showRate() {
   const r = video.playbackRate, label = $("#speedLabel"), btn = $("#btnSpeed");
@@ -261,6 +262,7 @@ $("#speedMenu").addEventListener("click", (e) => {
 document.addEventListener("pointerdown", (e) => { if (!speedBox.contains(e.target)) speedBox.classList.remove("open"); });
 document.addEventListener("keydown", (e) => { if (e.code === "Escape") speedBox.classList.remove("open"); });
 video.onratechange = showRate;
+if (+localStorage.rate >= 0.25 && +localStorage.rate <= 4) video.defaultPlaybackRate = video.playbackRate = +localStorage.rate;
 showRate();
 
 function setSingle(on) {
@@ -278,7 +280,11 @@ $("#btnMute").onclick = () => { video.muted = !video.muted; };
 video.onvolumechange = () => {
   vol.value = video.muted ? 0 : video.volume;
   $("#btnMute").style.opacity = video.muted ? 0.4 : 0.9;
+  localStorage.volume = video.volume;
+  localStorage.muted = video.muted ? "1" : "0";
 };
+if (localStorage.volume !== undefined) video.volume = Math.min(1, Math.max(0, +localStorage.volume || 0));
+video.muted = localStorage.muted === "1";
 $("#btnFull").onclick = () => {
   if (document.fullscreenElement) document.exitFullscreen(); else $("#videoWrap").requestFullscreen();
 };
@@ -447,7 +453,7 @@ function applyJob(job, first) {
   if (!first && job.status === "done" && state.job?.status !== "done") window.loadShots?.(job.id);
   state.job = job;
   showTarget(job);
-  if (job.title) $("#title").textContent = (job.subs ? "［原生字幕］" : "") + job.title;
+  if (job.title) $("#title").textContent = (job.subs ? "［原生字幕］" : job.cc_rejected ? "［CC 太亂，改用辨識］" : "") + job.title;
   if (job.has_media && !video.src) {
     video.src = `/api/jobs/${job.id}/media`;
     $("#videoEmpty").hidden = true;
@@ -733,6 +739,7 @@ const dlgNew = $("#dlgNew");
 $("#btnNew").onclick = async () => {
   $("#inSource").value = ""; $("#inFile").value = "";
   $("#inTarget").value = localStorage.target || UI_LANG;
+  $("#inSubs").checked = localStorage.useSubs !== "0";
   dlgNew.showModal(); $("#inSource").focus();
   try {
     const s = await (await fetch("/api/settings")).json();
@@ -750,6 +757,7 @@ $("#formNew").addEventListener("submit", async (e) => {
   fd.append("target", $("#inTarget").value);
   fd.append("sound", $("#inSound").value);
   localStorage.target = $("#inTarget").value;
+  localStorage.useSubs = $("#inSubs").checked ? "1" : "0";
   const f = $("#inFile").files[0];
   if (f) fd.append("file", f);
   if (!fd.get("source") && !f) { $("#inSource").focus(); return; }

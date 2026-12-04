@@ -116,6 +116,7 @@ const EN = {
 
 const PATTERNS = [
   [/^［原生字幕］([\s\S]*)$/, (m) => "[Uploaded subs] " + m[1]],
+  [/^［CC 太亂，改用辨識］([\s\S]*)$/, (m) => "[Messy CC, used speech] " + m[1]],
   [/^([\s\S]*) — 影片字幕翻譯$/, (m) => m[1] + " — Video Subtitle Translator"],
   [/^已選 (\d+) 句$/, (m) => `${m[1]} selected`],
   [/^刪除所選的 (\d+) 句？刪掉後無法復原。$/, (m) => `Delete the ${m[1]} selected lines? This cannot be undone.`],
@@ -135,6 +136,7 @@ const PATTERNS = [
   [/^前面還有 (\d+) 部影片在處理$/, (m) => `${m[1]} video(s) ahead in the queue`],
   [/^辨識語音中（(.*)）…$/, (m) => `Recognizing speech (${m[1]})…`],
   [/^辨識歌詞中（(.*)）…$/, (m) => `Recognizing lyrics (${m[1]})…`],
+  [/^檢查有沒有夾雜其他語言…$/, () => "Checking for a second language…"],
   [/^下載翻譯模型 (.*)…$/, (m) => `Downloading translation model ${m[1]}…`],
   [/^翻譯中 (\d+\/\d+) 句（(.*?)）.*$/, (m) => `Translating ${m[1]} lines (${m[2]})`],
   [/^Gemini 校正＋翻譯中 (\d+\/\d+) 段（(.*)）$/, (m) => `Gemini correcting and translating ${m[1]} (${m[2]})`],
