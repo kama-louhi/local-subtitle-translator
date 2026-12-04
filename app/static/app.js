@@ -478,6 +478,18 @@ $("#btnRetry").onclick = async () => {
 
 // edit / redo a single line
 const dlgLine = $("#dlgLine");
+
+// "local or Gemini" for the redo buttons in both edit dialogs; the choice is remembered
+function showEngine(dlg, hasKey) {
+  dlg.dataset.engine = hasKey && localStorage.redoEngine === "gemini" ? "gemini" : "local";
+  const seg = dlg.querySelector(".engineSeg");
+  seg.hidden = !hasKey;
+  seg.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === dlg.dataset.engine));
+}
+document.querySelectorAll(".engineSeg button").forEach((b) => (b.onclick = () => {
+  localStorage.redoEngine = b.dataset.v;
+  showEngine(b.closest("dialog"), true);
+}));
 let editing = null;  // {job, index, origStart, hasKey}
 
 async function openLine(i, focusTime) {
@@ -492,8 +504,8 @@ async function openLine(i, focusTime) {
   $("#edZh").value = seg.zh || "";
   $("#edStart").value = seg.start;
   $("#edEnd").value = seg.end;
-  $("#edMsg").textContent = "按「儲存」才會套用。";
-  dlgLine.querySelectorAll('[data-engine="gemini"]').forEach((b) => (b.hidden = !set.has_key));
+  $("#edMsg").textContent = "";
+  showEngine(dlgLine, set.has_key);
   dlgLine.showModal();
   if (focusTime) $("#edStart").select();
 }
@@ -536,11 +548,11 @@ async function reloadLines() {
   state.userScrollUntil = Date.now() + 4000;
 }
 
-dlgLine.querySelectorAll(".redo button").forEach((b) => {
+dlgLine.querySelectorAll(".redo [data-mode]").forEach((b) => {
   b.onclick = async () => {
     const asked = editing;
     $("#edMsg").textContent = b.dataset.mode === "asr" ? "處理中…（重新辨識要一點時間）" : "翻譯中…";
-    const j = await postLine("line/redo", { mode: b.dataset.mode, engine: b.dataset.engine });
+    const j = await postLine("line/redo", { mode: b.dataset.mode, engine: dlgLine.dataset.engine });
     if (!j || editing !== asked || !dlgLine.open) return;
     $("#edText").value = j.text;
     $("#edZh").value = j.zh;

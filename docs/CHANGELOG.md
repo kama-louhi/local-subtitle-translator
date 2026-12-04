@@ -1,5 +1,9 @@
 # 版本紀錄 / Changelog
 
+## 1.0.3（2026-12-04）
+- 修改字幕的視窗重新排版
+  *Tidier subtitle edit dialogs*
+
 ## 1.0.2（2026-12-04）
 - 修正快進／回放按鈕與 ← → 鍵沒有反應
   *Fixed the skip buttons and ← → keys doing nothing*

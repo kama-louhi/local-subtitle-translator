@@ -201,9 +201,9 @@ async function openShot(s) {
   $("#shText").value = s.text;
   $("#shZh").value = s.zh || "";
   $("#shTime").value = s.t;
-  $("#shMsg").textContent = "按「儲存」才會套用。";
+  $("#shMsg").textContent = "";
   const set = await (await fetch("/api/settings")).json();
-  dlgShot.querySelectorAll('[data-engine="gemini"]').forEach((b) => (b.hidden = !set.has_key));
+  showEngine(dlgShot, set.has_key);
   dlgShot.showModal();
 }
 async function postShot(path, fields) {
@@ -227,7 +227,7 @@ dlgShot.querySelectorAll("[data-mode]").forEach((b) => {
   b.onclick = async () => {
     const asked = editingShot;
     $("#shMsg").textContent = "處理中…";
-    const j = await postShot("/redo", { mode: b.dataset.mode, engine: b.dataset.engine, text: $("#shText").value });
+    const j = await postShot("/redo", { mode: b.dataset.mode, engine: dlgShot.dataset.engine, text: $("#shText").value });
     if (!j || editingShot !== asked) return;
     $("#shText").value = j.text;
     $("#shZh").value = j.zh;

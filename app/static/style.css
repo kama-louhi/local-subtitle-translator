@@ -149,10 +149,7 @@ dialog textarea { display: block; width: 100%; margin-top: 6px; padding: 9px 11p
 .times label { margin-bottom: 6px; }
 .nudge { display: flex; gap: 4px; margin-bottom: 14px; }
 .nudge button { background: #ffffff14; border: 1px solid #ffffff22; border-radius: 6px; padding: 3px 8px; font-size: 12px; }
-.redo { align-items: center; }
-.redo span { font-size: 13px; color: #aaa; min-width: 100px; }
 #dlgLine { max-height: 94vh; }
-.redo { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .actions .grow { flex: 1; }
 .pill.danger { color: #ff8d8d; border-color: #ff8d8d55; }
 dialog button:disabled { opacity: .5; cursor: default; }
@@ -350,3 +347,24 @@ dialog .row { display: flex; justify-content: space-between; align-items: center
 #dlgSet summary { cursor: pointer; font-size: 13px; color: #ddd; }
 #dlgSet details[open] summary { margin-bottom: 12px; }
 #demo .m-head .pill2 svg { width: 13px; height: 13px; fill: currentColor; vertical-align: -2px; }
+
+/* ---------------- edit dialogs ---------------- */
+.dhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.dhead h2 { margin: 0; }
+.trow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tbox { min-width: 0; }
+.tbox > span { display: block; font-size: 13px; color: #aaa; margin-bottom: 6px; }
+.stepper { display: flex; align-items: center; background: #0f0f12; border: 1px solid #3a3a42; border-radius: 10px; overflow: hidden; }
+dialog .stepper input { flex: 1; width: auto; min-width: 0; margin: 0; padding: 8px 2px; border: 0; border-radius: 0; background: none; text-align: center; appearance: textfield; }
+.stepper input::-webkit-inner-spin-button { display: none; }
+.stepper button { flex: none; width: 32px; height: 38px; display: grid; place-items: center; padding: 0; background: none; border: 0; color: #bbb; font-size: 17px; }
+.stepper button:hover { background: #ffffff1f; color: #fff; }
+.stepper button[data-now] { border-left: 1px solid #3a3a42; }
+.stepper svg { width: 18px; height: 18px; fill: currentColor; }
+.redo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 14px; border-top: 1px solid #ffffff1c; }
+.redo .seg { margin-right: auto; }
+.redo .seg[hidden] { display: none; }
+.redo .seg[hidden] + button { margin-left: auto; }
+dialog .note:empty { display: none; }
+.iconbtn { display: grid; place-items: center; padding: 6px 11px; }
+.iconbtn svg { width: 18px; height: 18px; fill: currentColor; }

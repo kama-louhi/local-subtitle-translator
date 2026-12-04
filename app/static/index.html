@@ -149,27 +149,22 @@
 
 <dialog id="dlgLine">
   <form id="formLine">
-    <h2>修改這一句</h2>
+    <div class="dhead"><h2>修改這一句</h2><button type="button" class="pill" id="edPlay">▶ 試聽</button></div>
     <label>原文<textarea id="edText" rows="2"></textarea></label>
     <label>譯文<textarea id="edZh" rows="2"></textarea></label>
-    <div class="times">
-      <div class="time"><label>開始（秒）<input id="edStart" type="number" step="any" min="0"></label>
-        <div class="nudge" data-for="edStart"><button type="button" data-d="-0.5">−0.5</button><button type="button" data-d="0.5">+0.5</button><button type="button" data-now>＝目前播放位置</button></div></div>
-      <div class="time"><label>結束（秒）<input id="edEnd" type="number" step="any" min="0"></label>
-        <div class="nudge" data-for="edEnd"><button type="button" data-d="-0.5">−0.5</button><button type="button" data-d="0.5">+0.5</button><button type="button" data-now>＝目前播放位置</button></div></div>
+    <div class="trow">
+      <div class="tbox"><span>開始（秒）</span>
+        <div class="stepper nudge" data-for="edStart"><button type="button" data-d="-0.5" title="提早 0.5 秒">−</button><input id="edStart" type="number" step="any" min="0" aria-label="開始（秒）"><button type="button" data-d="0.5" title="延後 0.5 秒">＋</button><button type="button" data-now title="用目前播放位置"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 3h-2.1A7 7 0 0 0 13 5.1V3h-2v2.1A7 7 0 0 0 5.1 11H3v2h2.1A7 7 0 0 0 11 18.9V21h2v-2.1a7 7 0 0 0 5.9-5.9H21v-2zm-9 6a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg></button></div></div>
+      <div class="tbox"><span>結束（秒）</span>
+        <div class="stepper nudge" data-for="edEnd"><button type="button" data-d="-0.5" title="提早 0.5 秒">−</button><input id="edEnd" type="number" step="any" min="0" aria-label="結束（秒）"><button type="button" data-d="0.5" title="延後 0.5 秒">＋</button><button type="button" data-now title="用目前播放位置"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 3h-2.1A7 7 0 0 0 13 5.1V3h-2v2.1A7 7 0 0 0 5.1 11H3v2h2.1A7 7 0 0 0 11 18.9V21h2v-2.1a7 7 0 0 0 5.9-5.9H21v-2zm-9 6a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg></button></div></div>
     </div>
-    <div class="redo"><button type="button" class="pill" id="edPlay">▶ 試聽這段</button></div>
-    <div class="redo"><span>重新辨識＋翻譯</span>
-      <button type="button" class="pill" data-mode="asr" data-engine="local">本機</button>
-      <button type="button" class="pill" data-mode="asr" data-engine="gemini">Google Gemini</button>
+    <div class="redo"><div class="seg engineSeg"><button type="button" data-v="local">本機</button><button type="button" data-v="gemini">Gemini</button></div>
+      <button type="button" class="pill" data-mode="asr">↻ 重新辨識</button>
+      <button type="button" class="pill" data-mode="translate">↻ 重新翻譯</button>
     </div>
-    <div class="redo"><span>只重新翻譯</span>
-      <button type="button" class="pill" data-mode="translate" data-engine="local">本機</button>
-      <button type="button" class="pill" data-mode="translate" data-engine="gemini">Google Gemini</button>
-    </div>
-    <p class="note" id="edMsg">按「儲存」才會套用。</p>
+    <p class="note" id="edMsg"></p>
     <div class="actions">
-      <button type="button" class="pill danger" id="edDelete">刪除這句</button>
+      <button type="button" class="pill danger iconbtn" id="edDelete" title="刪除這句"><svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></button>
       <span class="grow"></span>
       <button type="button" class="pill" id="edCancel">取消</button>
       <button class="pill accent" id="edSave">儲存</button>
@@ -180,16 +175,12 @@
 <dialog id="dlgShot">
   <form id="formShot">
     <h2>修改畫面文字</h2>
-    <label>原文<textarea id="shText" rows="3"></textarea></label>
-    <label>譯文<textarea id="shZh" rows="3"></textarea></label>
+    <label>原文<textarea id="shText" rows="2"></textarea></label>
+    <label>譯文<textarea id="shZh" rows="2"></textarea></label>
     <label>時間（秒）<input id="shTime" type="number" step="any" min="0"></label>
-    <div class="redo"><span>重新讀這個框</span>
-      <button type="button" class="pill" data-mode="ocr" data-engine="local">本機</button>
-      <button type="button" class="pill" data-mode="ocr" data-engine="gemini">Google Gemini</button>
-    </div>
-    <div class="redo"><span>只重新翻譯</span>
-      <button type="button" class="pill" data-mode="translate" data-engine="local">本機</button>
-      <button type="button" class="pill" data-mode="translate" data-engine="gemini">Google Gemini</button>
+    <div class="redo"><div class="seg engineSeg"><button type="button" data-v="local">本機</button><button type="button" data-v="gemini">Gemini</button></div>
+      <button type="button" class="pill" data-mode="ocr">↻ 重新讀框</button>
+      <button type="button" class="pill" data-mode="translate">↻ 重新翻譯</button>
     </div>
     <p class="note" id="shMsg"></p>
     <div class="actions">

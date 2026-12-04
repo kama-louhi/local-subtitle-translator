@@ -31,7 +31,7 @@ const EN = {
   "未設定 Gemini key，將使用本機模型。": "No Gemini key: local models will be used.", "去設定": "Open settings", "開始": "Start",
   "建立中…": "Creating…", "上傳中…": "Uploading…",
   "修改這一句": "Edit line", "原文": "Original", "譯文": "Translation", "開始（秒）": "Start (s)", "結束（秒）": "End (s)",
-  "＝目前播放位置": "= current time", "▶ 試聽這段": "▶ Play this part", "重新辨識＋翻譯": "Recognize + translate", "只重新翻譯": "Translate only",
+  "用目前播放位置": "Use current time", "提早 0.5 秒": "0.5 s earlier", "延後 0.5 秒": "0.5 s later", "▶ 試聽": "▶ Play", "↻ 重新辨識": "↻ Recognize", "↻ 重新翻譯": "↻ Translate", "↻ 重新讀框": "↻ Read box",
   "本機": "Local", "按「儲存」才會套用。": "Nothing changes until you press Save.", "儲存": "Save",
   "處理中…（重新辨識要一點時間）": "Working… (recognition takes a moment)", "處理中…": "Working…", "翻譯中…": "Translating…",
   "✔ 已填入結果，確認後按「儲存」。": "✔ Filled in. Check it, then press Save.",
