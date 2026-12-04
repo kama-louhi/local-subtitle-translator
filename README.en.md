@@ -49,5 +49,9 @@ Create an API key in [Google AI Studio](https://aistudio.google.com/apikey) and 
 | Installation stopped halfway | Check the network, then double-click `setup.bat` |
 | YouTube download fails | In the app folder run `.venv\Scripts\python.exe -m pip install -U yt-dlp` |
 
+## Contributors
+- [kama-louhi](https://github.com/kama-louhi): idea, design and testing
+- Claude (AI assistant by Anthropic): helped write the code and documentation
+
 ## License
 [GPL-3.0](LICENSE) · [Changelog](docs/CHANGELOG.md)

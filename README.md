@@ -47,5 +47,9 @@
 | 安裝到一半失敗 | 檢查網路，雙擊 `setup.bat` 重裝 |
 | YouTube 下載失敗 | 在程式資料夾執行 `.venv\Scripts\python.exe -m pip install -U yt-dlp` |
 
+## 貢獻者
+- [kama-louhi](https://github.com/kama-louhi)：發想、設計與測試
+- Claude（Anthropic 的 AI 助理）：協助撰寫程式與文件
+
 ## 授權
 [GPL-3.0](LICENSE)・[版本紀錄](docs/CHANGELOG.md)
