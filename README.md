@@ -19,6 +19,16 @@
 
 需要 Windows 10 / 11，建議有 NVIDIA 顯示卡（6GB 以上），沒有的話辨識會慢很多。
 
+## 做成 exe（選用）
+先雙擊 `setup.bat` 完成安裝，再於程式資料夾開啟 PowerShell，依序執行：
+```
+.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+```
+```
+.venv\Scripts\python.exe build.py
+```
+完成後執行 `dist\YTTranslator\YTTranslator.exe`。整個 `YTTranslator` 資料夾要放在一起。
+
 ## 使用 Gemini（選用）
 到 [Google AI Studio](https://aistudio.google.com/apikey) 建立 API key，貼到程式的「設定」。免費額度有上限。
 

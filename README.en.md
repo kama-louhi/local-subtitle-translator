@@ -21,6 +21,16 @@ Needs Windows 10 / 11. An NVIDIA GPU (6 GB or more) is recommended; without one,
 
 The interface starts in Chinese: press the **gear icon**, then **介面語言 / Language → English**.
 
+## Build an exe (optional)
+Double-click `setup.bat` to finish installing, then open PowerShell in the app folder and run:
+```
+.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+```
+```
+.venv\Scripts\python.exe build.py
+```
+Then run `dist\YTTranslator\YTTranslator.exe`. Keep the whole `YTTranslator` folder together.
+
 ## Using Gemini (optional)
 Create an API key in [Google AI Studio](https://aistudio.google.com/apikey) and paste it into the app's Settings. The free tier has limits.
 
