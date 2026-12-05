@@ -110,6 +110,11 @@ def retry(job_id: str):
     job = P.load_job(job_id)
     if not job:
         raise HTTPException(404)
+    for s in job.get("segments") or []:
+        if not s.get("zh") and not s.get("edited"):
+            s.pop("zh", None)  # an empty translation is one still to be made
+    if job["status"] == "done":
+        job["retarget"] = True  # only what is missing, from the text: nothing else is done over
     job["status"] = "queued"
     job["message"] = "排隊中…"
     P.save_job(job)

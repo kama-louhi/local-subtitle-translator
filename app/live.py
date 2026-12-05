@@ -241,7 +241,7 @@ class Session:
         if engine == "gemini" and not S.get("gemini_key"):
             raise RuntimeError("要用 Gemini，請先在設定貼上 API key。")
         if engine == "local" and not self.translator and self.state == "live":
-            self.translator = self._load_translator()  # says what is missing, and the engine stays as it was
+            self.translator = self._load_translator(True)  # says what is missing, and the engine stays as it was
         if engine == "gemini":
             G.reset()
         self.engine, self.warning, self.notice, self.spent_until, self.switched = engine, "", "", 0.0, True
@@ -352,7 +352,8 @@ class Session:
                 self.state, self.message = "ended", "直播已結束或中斷。"
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
-            self.state, self.message = "error", f"錯誤：{e}"
+            if not self.stopping.is_set():  # stopped in the middle of a download is not a fault
+                self.state, self.message = "error", f"錯誤：{e}"
         finally:
             # why a session ended is otherwise impossible to tell afterwards (ASCII only: any console can print it)
             why = "stopped" if self.stopping.is_set() else "error" if self.state == "error" else "the sound ended"
@@ -366,16 +367,35 @@ class Session:
             gc.collect()
             P._gpu.release()
 
-    def _load_translator(self):
+    def _load_translator(self, wanted=False):
+        """wanted: the local model is about to be used, so it is worth downloading (not for a spare beside Gemini)."""
         name = P.pick_model()
-        try:
-            have = {m["name"] for m in requests.get(f"{P.OLLAMA_URL}/api/tags", timeout=5).json().get("models", [])}
-        except Exception:
-            raise RuntimeError("連不到 Ollama。請確認 Ollama 有在執行。")
-        if name not in have and f"{name}:latest" not in have:
-            raise RuntimeError(f"翻譯模型 {name} 還沒下載。先用「影片」模式處理一部影片就會自動下載。")
+        other = [] if P.OLLAMA_MODEL else [m for m in (P.MODEL_BIG, P.MODEL_SMALL) if m != name]
+        # the other size will do: slower or rougher beats a long download
+        found = next((m for m in [name] + other if m in P.find_model(m)), None)
+        if found:
+            name = found
+        elif P.unseen_model(name):
+            raise RuntimeError(P.unseen_model(name))
+        elif wanted or self.engine != "gemini" or S.get("local_translate"):
+            self._download(name)
+        else:
+            raise RuntimeError(f"翻譯模型 {name} 還沒下載。")
         requests.post(f"{P.OLLAMA_URL}/api/generate", json={"model": name, "keep_alive": "10m"}, timeout=120)
         return name
+
+    def _download(self, name):
+        """First use on this computer: fetch the translation model, saying how far it has got."""
+        before = self.message
+
+        def progress(done):
+            if self.stopping.is_set():
+                raise RuntimeError("已停止。")
+            self.message = f"下載翻譯模型 {name}… {done:.0%}"
+
+        self.message = f"下載翻譯模型 {name}…"
+        P.download_model(name, progress)
+        self.message = before
 
     def _listen(self, source):
         """Keep the sound coming: connections to a stream drop now and then, so reconnect while it is still on."""

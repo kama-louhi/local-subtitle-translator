@@ -45,15 +45,9 @@ def get_json(url, timeout=2):
 
 
 def start_ollama():
-    if get_json("http://127.0.0.1:11434/api/version"):
-        return
-    exe = shutil.which("ollama") or os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama.exe")
-    if Path(exe).exists():
+    if not get_json("http://127.0.0.1:11434/api/version"):
         import storage
-        subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         env=storage.ollama_env(), creationflags=NO_WINDOW)
-    else:
-        print("Ollama not found: local translation is unavailable until it is installed.")
+        storage.start_ollama()
 
 
 def port_free(port):
@@ -175,6 +169,11 @@ def selftest():
         return "ready"
 
     check("ocr", ocr)
+    def translator():
+        import storage
+        return storage.model_elsewhere(P.MODEL_SMALL) or "no translation model on this computer yet"
+
+    check("translator", translator)
     check("webview", lambda: __import__("webview").__name__)
     def overlay():
         import overlay as O
@@ -216,6 +215,8 @@ def main():
         os._exit(1)
     if "live" in sys.modules:
         sys.modules["live"].shutdown()
+    if "storage" in sys.modules:
+        sys.modules["storage"].stop_own()
     os._exit(0)  # stop the worker thread together with the window
 
 

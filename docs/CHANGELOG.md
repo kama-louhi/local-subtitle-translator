@@ -1,5 +1,17 @@
 # 版本紀錄 / Changelog
 
+## 1.1.2（2026-12-05）
+- 修正翻譯途中 Ollama 停掉時，剩下的句子留空卻標成「完成」：現在會先重新啟動 Ollama，不行就停在錯誤並可「重試」接續
+  *Fixed lines left empty, with the video marked done, when Ollama stopped mid-translation: it is restarted, else the job stops with Retry*
+- 有句子沒翻到的影片會顯示句數和「補翻」鈕
+  *Videos with untranslated lines show how many, with a button to translate just those*
+- 執行中的 Ollama 看的是別的模型資料夾時，程式會另外啟動一個讀得到模型的服務，不用改任何 Ollama 設定，也不重複下載
+  *When the running Ollama looks in another model folder, the app starts its own server that reads the models: no Ollama settings to change, nothing downloaded twice*
+- 第一次使用更順：直播也會自動下載翻譯模型並顯示進度；沒裝 Ollama 或下載失敗時直接說明；「儲存位置」選的模型資料夾不用先結束 Ollama 就生效
+  *Easier first run: live mode downloads the translation model itself, with progress; a missing Ollama or failed download says so; the chosen model folder works without quitting Ollama*
+- 直播在建議的模型沒裝時改用已裝的另一個
+  *Live falls back to the other installed model size*
+
 ## 1.1.1（2026-12-05）
 - 直播啟動和第一句字幕出現前，顯示載入中的動畫和目前步驟
   *A loading ring and the current step are shown while a stream starts, until the first subtitle appears*

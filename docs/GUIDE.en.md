@@ -67,17 +67,19 @@ The free tier has per-minute and daily limits; when they run out an error is sho
 ## Storage folders
 Under **Settings → Storage folders**:
 - **Videos and subtitles**: `data\jobs\` by default; existing videos can be moved along
-- **Models**: system default when empty (or `HF_HOME`, `OLLAMA_MODELS`). A new folder means downloading again; for the translation model, quit Ollama completely and restart the app
+- **Models**: system default when empty (or `HF_HOME`, `OLLAMA_MODELS`). Models not there yet are downloaded into it; a translation model you already have elsewhere keeps being used
 
 ## Troubleshooting
 | Problem | What to do |
 |---|---|
 | "Windows protected your PC" | Shown for downloaded files. Check the source, then More info → Run anyway |
 | Installation stopped halfway | Usually the network; run `setup.bat` again |
-| "Cannot reach Ollama" | Make sure Ollama is installed and run `start.bat` again |
+| "Ollama is not installed" or "Cannot reach Ollama" | Install and run Ollama from https://ollama.com, then press Retry |
 | Recognition is slow | No NVIDIA GPU in use, so the CPU is doing the work |
 | Local translation reads awkwardly | A limit of small models; edit the line or use Gemini |
 | YouTube download fails | Often after site changes: `.venv\Scripts\python.exe -m pip install -U yt-dlp` |
+| Some lines have no translation | Usually Ollama stopped mid-way. The count shows above the subtitles; press Translate them |
+| Ollama cannot read the translation model | Quit Ollama and reopen the app |
 
 ## Inserting lines
 To add a missed line, pause there, press **+ Insert line** above the transcript, type the original and save (an empty translation is filled in), or use re-recognize to have that time range listened to.

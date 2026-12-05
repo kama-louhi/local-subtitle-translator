@@ -51,7 +51,7 @@ function origHTML(seg) {
 
 function zhHTML(seg) {
   if (seg.zh) return `<div class="zh">${esc(seg.zh)}</div>`;
-  if (seg.edited) return `<div class="zh pending">（沒有翻譯）</div>`;
+  if (seg.edited || state.job?.status === "done") return `<div class="zh pending">（沒有翻譯）</div>`;
   return `<div class="zh pending">（翻譯中…）</div>`;
 }
 
@@ -395,7 +395,20 @@ function showStatus(job) {
     toast(job.message.replace(/^錯誤：/, ""));
   }
   const st = $("#status"), txt = $("#statusText");
-  if (job.status === "done") { st.hidden = true; bar.job = null; return; }
+  const again = $("#btnRetry");
+  if (job.status === "done") {  // finished, but say so if lines were left without a translation, and offer them
+    const left = (job.segments || []).filter((s) => !s.zh && !s.edited).length;
+    bar.job = null;
+    st.hidden = !left;
+    if (!left) return;
+    txt.classList.remove("err");
+    txt.textContent = tr(`有 ${left} 句沒有翻譯`);
+    $("#statusBar").hidden = true;
+    again.hidden = false;
+    again.textContent = "補翻";
+    return;
+  }
+  again.textContent = "重試";
   st.hidden = false;
   const err = job.status === "error";
   const target = job.overall ?? job.progress ?? 0;
@@ -561,6 +574,10 @@ function applyJob(job, first) {
   }
   if (!first && job.status === "done" && state.job?.status !== "done") window.loadShots?.(job.id);
   state.job = job;
+  if (job.status === "done") state.segs.forEach((s, i) => {  // nothing is being translated any more
+    const el = !s.zh && lyrics.children[i]?.querySelector(".zh");
+    if (el) el.outerHTML = zhHTML(s);
+  });
   showTarget(job);
   if (job.title) $("#title").textContent = (job.subs ? "［原生字幕］" : job.cc_rejected ? "［CC 太亂，改用辨識］" : "") + job.title;
   const src = `/api/jobs/${job.id}/media${job.media_v ? `?v=${job.media_v}` : ""}`;

@@ -30,7 +30,9 @@ DATA, DATA_WARNING = storage.startup_data_dir()  # changed at runtime by set_dat
 BROWSER_EXT = {".mp4", ".webm", ".m4v", ".mov", ".mp3", ".m4a", ".ogg", ".wav"}
 
 WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
-OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
+MAIN_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
+OLLAMA_URL = MAIN_URL  # the server in use: find_model() may move to one of our own
+CUSTOM_OLLAMA = "OLLAMA_URL" in os.environ  # a server the user pointed us at is the only one we talk to
 # Empty = choose automatically from free VRAM (8b needs ~6 GB, otherwise use 4b)
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "")
 MODEL_BIG, MODEL_SMALL = "qwen3:8b", "qwen3:4b"
@@ -702,23 +704,119 @@ def readings(text):
 
 
 # ---------------------------------------------------------------- step 3: translate
-def _ensure_ollama_model(job, model):
+class OllamaGone(RuntimeError):
+    """The local translator cannot be used: nothing must be taken for translated."""
+
+
+GONE = "本機翻譯引擎（Ollama）停掉了，重新啟動也沒有回應。確認 Ollama 後按「重試」接著翻。"
+NOT_INSTALLED = "還沒安裝本機翻譯用的 Ollama：到 https://ollama.com 下載安裝後按「重試」。"
+_DROPPED = (requests.ConnectionError, requests.exceptions.ChunkedEncodingError)
+_reviving = threading.Lock()
+_choosing = threading.RLock()
+
+
+class _Missing(Exception):
+    """The server answered that it has no such model."""
+
+
+def _ollama_up():
     try:
-        tags = requests.get(f"{OLLAMA_URL}/api/tags", timeout=5).json()
-    except Exception:
-        raise RuntimeError("連不到 Ollama。請確認 Ollama 有在執行（重新執行 start.bat 會自動啟動）。")
-    names = {m["name"] for m in tags.get("models", [])}
-    if model in names or f"{model}:latest" in names:
+        return requests.get(f"{OLLAMA_URL}/api/version", timeout=3).ok
+    except requests.RequestException:
+        return False
+
+
+def revive_ollama(grace=8, wait=30):
+    """Ollama stopped answering: give it `grace` seconds to come back by itself (it restarts when it updates), then
+    start it. -> does it answer now?"""
+    with _reviving:
+        for second in range(grace + wait):
+            if _ollama_up():
+                return True
+            if second == grace:
+                print("[translate] starting Ollama again", flush=True)
+                if not storage.start_ollama(OLLAMA_URL):
+                    break
+            time.sleep(1)
+        return _ollama_up()
+
+
+def installed_models():
+    """Names of the translation models the running Ollama offers."""
+    names = storage.server_models(OLLAMA_URL)
+    if names is None and revive_ollama(grace=0):
+        names = storage.server_models(OLLAMA_URL)
+    if names is None:
+        installed = CUSTOM_OLLAMA or storage.ollama_exe()
+        raise OllamaGone("連不到 Ollama。請確認 Ollama 有在執行，再按「重試」。" if installed else NOT_INSTALLED)
+    return names
+
+
+def _use(url):
+    global OLLAMA_URL
+    OLLAMA_URL = url
+
+
+def find_model(model):
+    """Move to a server that offers `model`, if this computer has it anywhere: the one in use, the usual one, or one
+    of our own reading the folder the model is in. -> the names offered by the server now in use."""
+    with _choosing:
+        names = installed_models()
+        if model in names or CUSTOM_OLLAMA:
+            return names
+        if OLLAMA_URL != MAIN_URL and model in (storage.server_models(MAIN_URL) or ()):
+            _use(MAIN_URL)
+        else:
+            folder = storage.model_elsewhere(model)
+            url = folder and storage.serve_models(folder, model)
+            if not url:
+                return names
+            _use(url)
+        return installed_models()
+
+
+def unseen_model(model):
+    """The complaint when the model is on this computer but the running Ollama looks in another folder, else ""."""
+    folder = storage.model_elsewhere(model)
+    return folder and f"Ollama 讀不到翻譯模型（模型在 {folder}）。請結束 Ollama 後重開本程式。"
+
+
+def download_model(model, progress):
+    """Fetch `model` through Ollama, calling progress(fraction) as it comes. A folder chosen in the settings gets it
+    even when the Ollama already running keeps its models somewhere else."""
+    with _choosing:
+        folder = storage.chosen_models()
+        url = folder and not CUSTOM_OLLAMA and storage.serve_models(folder, model)
+        if url:
+            _use(url)
+    try:
+        with requests.post(f"{OLLAMA_URL}/api/pull", json={"name": model}, stream=True, timeout=None) as r:
+            for line in r.iter_lines():
+                if not line:
+                    continue
+                m = json.loads(line)
+                if m.get("error"):
+                    raise OllamaGone(f"翻譯模型下載失敗：{m['error']}")
+                if m.get("total"):
+                    progress(m.get("completed", 0) / m["total"])
+    except requests.RequestException as e:
+        raise OllamaGone(f"翻譯模型下載失敗：{e}")
+    if model not in installed_models():
+        raise OllamaGone("翻譯模型下載沒有完成。確認網路後按「重試」。")
+
+
+def _ensure_ollama_model(job, model):
+    if model in find_model(model):
         return
+    if unseen_model(model):  # downloading it a second time, somewhere else, would help nobody
+        raise OllamaGone(unseen_model(model))
     set_stage(job, "model", 0, f"下載翻譯模型 {model}…")
-    with requests.post(f"{OLLAMA_URL}/api/pull", json={"name": model}, stream=True, timeout=None) as r:
-        for line in r.iter_lines():
-            if not line:
-                continue
-            m = json.loads(line)
-            if m.get("total"):
-                job["progress"] = m.get("completed", 0) / m["total"]
-                save_job(job)
+
+    def progress(done):
+        job["progress"] = done
+        save_job(job)
+
+    download_model(model, progress)
 
 
 _cc = None
@@ -755,14 +853,32 @@ def _chat(model, messages, fmt=None, max_tokens=200, on_text=None):
     }
     if fmt:
         body["format"] = fmt
+    for again in (True, False):  # one more go after putting right what was wrong
+        try:
+            return _post_chat(body, on_text)
+        except _DROPPED:
+            if not (again and revive_ollama()):
+                raise OllamaGone(GONE)
+        except _Missing:  # the server has changed under us (Ollama restarted itself, say)
+            if not (again and model in find_model(model)):
+                raise OllamaGone(unseen_model(model) or GONE)
+
+
+def _check(r):
+    if r.status_code == 404:
+        raise _Missing()
+    r.raise_for_status()
+
+
+def _post_chat(body, on_text):
     if not on_text:
         r = requests.post(f"{OLLAMA_URL}/api/chat", json=body, timeout=240)
-        r.raise_for_status()
+        _check(r)
         return r.json()["message"]["content"]
     body["stream"] = True
     text = ""
     with requests.post(f"{OLLAMA_URL}/api/chat", json=body, timeout=240, stream=True) as r:
-        r.raise_for_status()
+        _check(r)
         for line in r.iter_lines():
             if line:
                 part = json.loads(line)
@@ -828,6 +944,8 @@ def _ask_one(model, msgs, field, text, target):
     for _ in range(2):
         try:
             out = str(json.loads(_chat(model, msgs, fmt=schema, max_tokens=120)).get(field, "")).strip()
+        except OllamaGone:
+            raise
         except Exception:  # noqa: BLE001
             continue
         if _good(out, text, target):
@@ -913,6 +1031,8 @@ def translate(job):
                 if (isinstance(item, dict) and item.get(target) and item.get("id") in texts
                         and _same_line(str(item.get("src", "")), texts[item["id"]])):
                     got[int(item["id"])] = str(item[target]).strip()
+        except OllamaGone:
+            raise
         except Exception as e:  # noqa: BLE001
             print("[translate] batch failed, falling back to single lines:", e)
         for k, c in enumerate(chunk):
