@@ -10,7 +10,8 @@ Paste a YouTube URL or pick a video file. The app transcribes **Japanese / Engli
 - Runs on your own computer, or optionally uses Google Gemini
 - Kana / romaji readings, click a line to jump, single-line playback, playback speed
 - Capture and translate text shown in the picture
-- Subtitles for live streams, with an optional picture held back to match them; the chat can slide over the picture, and boxed messages get translated (boxing needs the desktop program)
+- Subtitles for YouTube and Twitch live streams, with an optional picture held back to match them; the chat can slide over the picture, and boxed messages get translated (boxing needs the desktop program)
+- Picture in picture: the picture in a small always-on-top window, with subtitles if you like
 - Floating subtitles: alone in a movable always-on-top frame that can turn see-through; in full screen they sit at the bottom of the picture
 - Edit or delete subtitles
 - Chinese / English interface, animated user guide
@@ -56,6 +57,7 @@ Create an API key in [Google AI Studio](https://aistudio.google.com/apikey) and 
 |---|---|
 | "Windows protected your PC" | Check the source, then More info → Run anyway |
 | Installation stopped halfway | Check the network, then double-click `setup.bat` |
+| Not enough graphics memory (a game running too, say) | Translate with Gemini and switch local translation off: about 3 GB less |
 | YouTube download fails | In the app folder run `.venv\Scripts\python.exe -m pip install -U yt-dlp` |
 
 ## Contributors
