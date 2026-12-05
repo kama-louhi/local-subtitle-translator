@@ -14,6 +14,7 @@ import requests
 
 import settings as S
 import textfx
+import words
 
 API = "https://generativelanguage.googleapis.com/v1beta"
 CHUNK_SEC = 300  # audio sent per request
@@ -31,7 +32,8 @@ SCHEMA = {
 
 _model_cache = {}
 _fallbacks = {}
-_exhausted = {}  # model -> time it last said 'quota used up'
+_exhausted = {}  # model -> (when it is worth asking again, whether it is the whole day's quota that is gone)
+DAY_RETRY = 120  # a model out of its daily quota is still tried now and then (billing may have been turned on)
 
 
 class GeminiError(RuntimeError):
@@ -39,7 +41,40 @@ class GeminiError(RuntimeError):
 
 
 class GeminiQuota(GeminiError):
-    """The key has no quota left (every model that could be used said so)."""
+    """No model can be used right now. daily: today's free quota is gone; else a limit that passes in `wait` seconds."""
+
+    def __init__(self, message, daily=False, wait=60.0):
+        super().__init__(message)
+        self.daily, self.wait = daily, wait
+
+
+def _limit(r):
+    """What a "429" says -> (is it the day's quota, seconds before asking is worth it)."""
+    if "PerDay" in r.text:
+        return True, DAY_RETRY
+    found = re.search(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', r.text)
+    return False, min(max(float(found.group(1)) + 1, 5), 600) if found else 60.0
+
+
+def reset():
+    """The user asked for Gemini again (new key, pressed a button): forget who was out, and simply ask."""
+    _exhausted.clear()
+
+
+def _cooling(model):
+    """(seconds until this model may be asked again, daily); (0, False) if it may now."""
+    until, daily = _exhausted.get(model, (0, False))
+    left = until - time.time()
+    return (left, daily) if left > 0 else (0, False)
+
+
+def _spent(models):
+    """The error for "none of them will answer": only if every one is out for the day is it called that."""
+    short = [left for left, daily in map(_cooling, models) if not daily]
+    if short:
+        return GeminiQuota("你的 Gemini 用量已經用完了（達到上限，也可能只是每分鐘的限制）。稍等幾分鐘再按「重試」可以接著做。",
+                           False, max(min(short), 5))
+    return GeminiQuota("你的 Gemini 用量已經用完了（今天的額度用完，明天重置）。之後按「重試」可以接著做。", True, DAY_RETRY)
 
 
 def _goal(job):
@@ -99,6 +134,9 @@ def _cut_audio(ffmpeg, media, start, dur, out):
 
 
 def _call(key, model, parts, tries=5, timeout=420):
+    glossary = words.note_all()
+    if glossary:
+        parts = [*parts, {"text": glossary}]
     body = {
         "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {"temperature": 0.3, "responseMimeType": "application/json", "responseSchema": SCHEMA},
@@ -108,10 +146,15 @@ def _call(key, model, parts, tries=5, timeout=420):
         if re.match(r"gemini-([3-9]|\d\d)", m):
             body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": "low"}
 
-    _set_thinking(model)
-    spare = list(_fallbacks.get(key, []))
-    while spare and time.time() - _exhausted.get(model, 0) < 600:  # skip models that just ran out of quota
-        model = spare.pop(0)
+    chain = [model, *_fallbacks.get(key, [])]  # every model has a quota of its own
+    ready = [m for m in chain if not _cooling(m)[0]]
+    if not ready:
+        soon = _spent(chain)
+        if soon.daily or timeout <= 60 or soon.wait > 90:  # somebody is waiting, or it is no short wait
+            raise soon
+        time.sleep(soon.wait)
+        ready = [m for m in chain if not _cooling(m)[0]] or chain
+    model, spare = ready[0], ready[1:]
     _set_thinking(model)
     wait = 10 if timeout > 60 else 2
     for attempt in range(tries):
@@ -129,20 +172,22 @@ def _call(key, model, parts, tries=5, timeout=420):
         if r.status_code == 400 and "thinking" in r.text.lower() and "thinkingConfig" in body["generationConfig"]:
             del body["generationConfig"]["thinkingConfig"]
             continue
-        if r.status_code in (429, 503) and spare and attempt < tries - 1:  # quota used up / overloaded: next model
-            if r.status_code == 429:
-                _exhausted[model] = time.time()
+        if r.status_code == 429:
+            daily, pause = _limit(r)
+            _exhausted[model] = (time.time() + pause, daily)
+            which = ", ".join(re.findall(r'"quotaId"\s*:\s*"([^"]+)"', r.text))  # says whether it is the free tier
+            print(f"Gemini limit on {model} ({'today' if daily else f'{pause:.0f}s'}) {which}", flush=True)
+        if r.status_code in (429, 503) and spare and attempt < tries - 1:  # limit reached / overloaded: next model
             model = spare.pop(0)
             _set_thinking(model)
             print("Gemini busy, switching to", model, flush=True)
             continue
         if r.status_code == 429:
-            _exhausted[model] = time.time()
-            if "PerDay" in r.text:  # waiting a few seconds cannot help
-                raise GeminiQuota("你的 Gemini 用量已經用完了（今天的免費額度用完，明天重置）。之後按「重試」可以接著做。")
-            if attempt == tries - 1:
-                raise GeminiQuota("你的 Gemini 用量已經用完了（達到上限，也可能只是每分鐘的限制）。稍等幾分鐘再按「重試」可以接著做。")
-        if r.status_code == 429 or r.status_code >= 500:
+            if daily or timeout <= 60 or attempt == tries - 1:  # waiting a few seconds here cannot help
+                raise _spent(chain)
+            time.sleep(min(pause, 90))
+            continue
+        if r.status_code >= 500:
             if attempt == tries - 1:
                 raise GeminiError("Gemini 伺服器忙碌，稍後按「重試」即可接續。")
             time.sleep(wait)
@@ -366,14 +411,17 @@ def translate_lines(job, save, set_stage, finish):
 
 
 def live_lines(job, wav, drafts):
-    """Listen to the last few lines of a live stream -> {id: (src, zh)}. drafts: [{id, start, end, draft}]."""
+    """Listen to the last few lines of a live stream -> {id: (src, zh)}. drafts: [{id, start, end, draft}].
+    job["hear_only"]: only the original is wanted, the translation is made on this computer."""
     key = S.get("gemini_key")
     lang = {"ja": "Japanese", "en": "English"}.get(job.get("lang"), "the original language")
+    wanted = ("zh = an empty string (the translation is made elsewhere)" if job.get("hear_only")
+              else f"zh = {_goal(job)}, keeping laughter")
     prompt = (f"Live stream title: {job.get('title')!r}. The audio holds short {lang} sentences from the stream, one after "
               "another. The draft lines come from automatic speech recognition; start/end are seconds in this audio. For "
               f"every draft line return exactly one item with the same id: src = what is really said there, in {lang} "
-              "(fix mis-heard words; speech in another language stays in that language), zh = "
-              f"{_goal(job)}, keeping laughter. Do not merge, split or add lines.\n" + json.dumps(drafts, ensure_ascii=False))
+              "(fix mis-heard words; speech in another language stays in that language), "
+              f"{wanted}. Do not merge, split or add lines.\n" + json.dumps(drafts, ensure_ascii=False))
     parts = [{"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(wav).decode()}}, {"text": prompt}]
     res = _call(key, pick_model(key), parts, tries=3, timeout=20)
     return {r.get("id"): (r["src"].strip(), (r.get("zh") or "").strip())

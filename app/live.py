@@ -2,7 +2,8 @@
 A stream's archive (any finished YouTube video) can be followed the same way: nothing is downloaded first, the
 subtitles are made a little ahead of wherever the viewer is.
 
-Nothing here touches the video library: a live session only exists in memory until it is stopped."""
+Nothing here touches the video library; what was said is written to a text record (records.py) as it goes."""
+import collections
 import gc
 import io
 import queue
@@ -21,9 +22,11 @@ import requests
 
 import gemini as G
 import pipeline as P
+import records
 import settings as S
 import shots as C
 import textfx
+import words
 
 RATE = 16000
 MAX_PIECE = 7.0      # never wait longer than this for a pause
@@ -35,7 +38,7 @@ IDLE_STOP = 90       # nobody has been watching for this long (page closed): sto
 SYNC_BACK = 16       # seconds of finished pieces the synchronized picture starts behind (time to recognize and translate)
 SYNC_BACK_GEMINI = 22
 GEMINI_EVERY = 6     # seconds between requests: lines that arrive meanwhile go together (free keys allow few requests)
-GEMINI_EVERY_DRAFTED = 20  # the same, when the local translation is already on screen
+GEMINI_EVERY_DRAFTED = 20  # the same, when there is already a translation on screen
 GEMINI_BATCH = 16
 FRAMES = 4           # captured pictures kept while their text is being boxed
 
@@ -194,6 +197,14 @@ class Session:
         self.warning = ""          # something the viewer should be told, such as Gemini running out
         self.sound = {}            # line id -> its sound, until translated: Gemini may be chosen at any moment
         self.switched = False      # the viewer has just chosen the other engine
+        self.notice = ""           # a passing state worth showing, such as waiting out a per-minute limit
+        self.spent_until = 0.0     # Gemini said today's quota is gone: not worth asking before this
+        self.missed = collections.deque()  # lines left without translation, to be done locally after all
+        self.redo = collections.deque()    # (line, entries): a new word whose translation the line does not show yet
+        self.log = []                      # every line, also those no longer kept for the screen: for the record
+        self.record, self.started = None, time.time()
+        self.record_lock = threading.Lock()
+        self.retuned = False       # archive: the language changed, so what was heard has to be heard again
         self.lang = None if lang in (None, "", "auto") else lang
         self.state, self.message, self.title, self.video = "starting", "連接直播中…", "", ""
         self.lines, self.next_id = [], 0
@@ -231,7 +242,53 @@ class Session:
             raise RuntimeError("要用 Gemini，請先在設定貼上 API key。")
         if engine == "local" and not self.translator and self.state == "live":
             self.translator = self._load_translator()  # says what is missing, and the engine stays as it was
-        self.engine, self.warning, self.switched = engine, "", True
+        if engine == "gemini":
+            G.reset()
+        self.engine, self.warning, self.notice, self.spent_until, self.switched = engine, "", "", 0.0, True
+        if engine == "local":
+            self._refill()
+
+    def retune(self, lang, target):
+        """Other languages, from the next sentence on (an archive is heard again from where the viewer is)."""
+        lang = None if lang in (None, "", "auto") else lang
+        if (lang, target) == (self.lang, self.target):
+            return
+        self.lang, self.target = lang, target
+        self.retuned = self.archive
+
+    def _refill(self, queued=False):
+        """Lines Gemini has not translated get the local model's translation after all.
+        queued: also those still in line for Gemini, which stays chosen."""
+        with self.lines_lock:
+            for x in self.lines:
+                if not x["zh"] and (queued or not x["pending"] or x.get("waiting")) and not x.get("shot"):
+                    x.update(pending=True, quota=False, skipped=False, waiting=False)
+                    self.missed.append(x)
+
+    def reword(self, entries):
+        """The word list has changed: new readings at once, and new translations where a word asks for one."""
+        with self.lines_lock:
+            for x in self.log:
+                P.reread([x], entries)
+            if self.target == "zh":
+                self.redo.extend((x, entries) for x in self.lines if x["zh"] and not x.get("shot")
+                                 and words.unmet(entries, x["text"], x["zh"], P.to_trad))
+
+    def save_record(self):
+        with self.record_lock:
+            with self.lines_lock:
+                lines = [dict(x) for x in self.log]
+            if not lines:
+                return
+            try:
+                self.record = self.record or records.new(self.title, self.started)
+                records.write(self.record, self.title, self.url, self.started, lines, self.archive)
+            except OSError:  # a full or missing disk must not end the stream
+                traceback.print_exc()
+
+    def _keep_record(self):
+        while not self.stopping.wait(10):
+            self.save_record()
 
     def _forget_frames(self):
         folder, self.folder = self.folder, None
@@ -258,6 +315,7 @@ class Session:
         return {"state": self.state, "message": self.message, "title": self.title, "video": self.video,
                 "target": self.target, "lines": lines, "now": time.time(), "timed": self.timed,
                 "picture": bool(self.pictures), "heights": sorted(self.pictures, reverse=True), "relay": dict(self.relay_info), "engine": self.engine, "warning": self.warning,
+                "notice": self.notice, "lang": self.lang or "auto",
                 "archive": self.archive, "duration": self.duration, "heard": [list(x) for x in self.heard]}
 
     # ------------------------------------------------------------ work (the caller already holds the GPU)
@@ -280,6 +338,7 @@ class Session:
                 return
             translating = threading.Thread(target=self._translate, args=(translator,), daemon=True)
             translating.start()
+            threading.Thread(target=self._keep_record, daemon=True).start()
             if self.archive:
                 self.state = "live"
                 self._follow(model, found["sound"])
@@ -299,6 +358,7 @@ class Session:
             why = "stopped" if self.stopping.is_set() else "error" if self.state == "error" else "the sound ended"
             print(f"[live] session over ({why}) after {self.next_id} lines", flush=True)
             self.stop()
+            self.save_record()
             self._forget_frames()
             if self.state in ("starting", "live"):
                 self.state, self.message = "ended", "已停止。"
@@ -410,6 +470,16 @@ class Session:
     # ------------------------------------------------------------ archives: stay a little ahead of the viewer
     def _wanted(self):
         """Where to listen from now, or None while there is enough ahead of the viewer."""
+        if self.retuned:
+            self.retuned = False
+            self.save_record()  # what was heard in the old languages keeps its own record
+            with self.record_lock, self.lines_lock:
+                self.record, self.started = None, time.time()
+                self.log.clear()
+                self.redo.clear()
+                self.lines.clear()
+            self.heard.clear()
+            self.missed.clear()
         at = self.position
         for start, end in self.heard:
             if start - 1 <= at <= end + 5:
@@ -500,7 +570,7 @@ class Session:
                     self.heard.remove(following)
                     return True
                 at = self.position
-                if at < span[0] - 1 or at > span[1] + 5 or span[1] - at > AHEAD:
+                if self.retuned or at < span[0] - 1 or at > span[1] + 5 or span[1] - at > AHEAD:
                     return True
             return True
         finally:
@@ -535,9 +605,11 @@ class Session:
             self.head += size / 2 / RATE
 
     def _piece(self, model, audio, waiting, when):
+        hints = words.hotwords()
+
         def hear(language):
             found, info = model.transcribe(audio, language=language, vad_filter=True, condition_on_previous_text=False,
-                                           beam_size=3, without_timestamps=True)
+                                           beam_size=3, without_timestamps=True, hotwords=hints)
             return list(found), info
 
         segments, info = hear(self.lang)
@@ -547,7 +619,7 @@ class Session:
             segments, info = hear("en" if english > japanese else "ja")
         joiner = "" if info.language == "ja" else " "
         text = joiner.join(s.text.strip() for s in segments).strip()
-        if not text or P._MADE_UP.match(text) or not re.search(r"\w", text) or text.lower().strip(" .!") == "you":
+        if not text or text == hints or P._MADE_UP.match(text) or not re.search(r"\w", text) or text.lower().strip(" .!") == "you":
             return
         line = {"text": text, "zh": "", "lang": info.language, "at": time.time(),
                 "length": round(len(audio) / RATE, 1), "behind": round(max(waiting, 0), 1), "pending": True, "when": when}
@@ -562,18 +634,24 @@ class Session:
             line["id"] = self.next_id
             self.next_id += 1
             self.lines.append(line)
+            self.log.append(line)
             del self.lines[:-(KEEP_ARCHIVE if self.archive else KEEP_LINES)]
 
     def _translate(self, model):
-        """Every line gets the local model's Chinese at once; with Gemini chosen, Gemini then listens again and improves
-        it. Gemini alone is too slow to wait for, and a free key runs out of requests quickly."""
+        """With Gemini chosen, Gemini listens again, corrects the original and translates it. With the "local
+        translation" switch it only provides the original: each line is translated here at once, and once more if Gemini
+        heard something else."""
         better = queue.Queue()
         refining = threading.Thread(target=self._refine, args=(better,), daemon=True)
         refining.start()
         while not self.stopping.is_set():
             try:
-                line = self.todo.get(timeout=0.5)
+                line = self.todo.get(block=not (self.missed or self.redo), timeout=0.5)
             except queue.Empty:
+                if self.missed:  # nothing new to do: catch up, the latest first
+                    self._by_local(model, self.missed.pop())
+                elif self.redo:
+                    self._again(model, *self.redo.pop())
                 continue
             if line is None:
                 break
@@ -586,9 +664,9 @@ class Session:
                 self.sound.pop(line["id"], None)
                 self._by_local(model, line)
                 continue
-            if self._drafting():
+            if self._own_zh():
                 self._by_local(model, line)
-            better.put(line)  # only now, so a draft can never overwrite what Gemini says
+            better.put(line)
         better.put(None)
         self._wait_for(refining)
 
@@ -600,50 +678,64 @@ class Session:
             thread.join(0.2)
         thread.join(2)
 
-    def _drafting(self):
-        """With Gemini: show local translations meanwhile? Not if the user asked never to fall back to them."""
-        return bool(self.translator and S.get("auto_local"))
+    def _own_zh(self):
+        """With Gemini: translate on this computer? (The "local translation" switch.)"""
+        return bool(S.get("local_translate") and self._spare())
 
     def _refine(self, todo):
         asked, failures, gap = 0.0, 0, GEMINI_EVERY
-        while not self.stopping.is_set():
+        held = []  # lines waiting out a per-minute limit: asked again together with what has come since
+        last = False
+        while not self.stopping.is_set() and not last:
+            self._give_up_if_allowed()
             try:
                 line = todo.get(timeout=0.5)
+                last = line is None
             except queue.Empty:
+                if not held:
+                    continue
+                line = None
+            batch, held = held + ([line] if line else []), []
+            if not batch:
                 continue
-            if line is None:
-                return
             if self.switched:  # a fresh start: no waiting left over from before
                 self.switched, asked, failures, gap = False, 0.0, 0, GEMINI_EVERY
+            spent = self.engine == "gemini" and time.time() < self.spent_until
             # when there is something to read already, ask less often: each request then carries more lines
-            while (self.engine == "gemini" and not self.switched and not self.stopping.is_set()
-                   and time.time() - asked < (max(gap, GEMINI_EVERY_DRAFTED) if not line["pending"] else gap)):
+            while (not spent and not last and self.engine == "gemini" and not self.switched and not self.stopping.is_set()
+                   and time.time() - asked < (max(gap, GEMINI_EVERY_DRAFTED) if not any(x["pending"] for x in batch) else gap)):
                 self.stopping.wait(0.2)
-            batch, last = [line], False
-            while len(batch) < GEMINI_BATCH and not todo.empty():
+            while not last and len(batch) < GEMINI_BATCH and not todo.empty():
                 more = todo.get()
                 if more is None:
                     last = True
-                    break
-                batch.append(more)
+                else:
+                    batch.append(more)
             if self.stopping.is_set():
                 return
-            if self.engine == "gemini":
+            if spent:  # today's quota is gone and the viewer wants no local translation: say so at once
+                self._without(batch)
+            elif self.engine == "gemini":
                 asked = time.time()
                 try:
                     self._by_gemini(batch)
-                    failures, gap, self.warning = 0, GEMINI_EVERY, ""
-                except G.GeminiQuota:
-                    print("[live] Gemini quota used up", flush=True)
+                    failures, gap, self.warning, self.notice = 0, GEMINI_EVERY, "", ""
+                except G.GeminiQuota as e:
+                    print(f"[live] Gemini limit reached ({'today' if e.daily else f'{e.wait:.0f}s'})", flush=True)
                     if self.engine != "gemini":  # the viewer has already moved to the local model
                         pass
-                    elif S.get("auto_local"):
-                        self._leave_gemini("你的 Gemini 用量已經用完了，直播已自動改用本機翻譯。")
-                    else:  # stay with Gemini, as the user chose: try again in a while
-                        self.warning, gap = "你的 Gemini 用量已經用完了。沒有開啟自動切換，暫時只顯示原文。", 60
-                        for x in batch:
-                            with self.lines_lock:
-                                x.update(pending=False, quota=True, shown=time.time())
+                    elif not e.daily and not last:  # passes by itself: keep these lines and ask again
+                        held, gap = batch, max(e.wait, GEMINI_EVERY)
+                        self.notice = "Gemini 暫時到達每分鐘上限，稍後自動繼續。"
+                        with self.lines_lock:
+                            for x in held:
+                                x["waiting"] = True
+                        continue
+                    elif e.daily:
+                        self.spent_until, self.notice = time.time() + e.wait, ""
+                        self._give_up_if_allowed()
+                        if self.engine == "gemini":  # stay with Gemini, as the user chose
+                            self._without(batch)
                 except Exception as e:  # noqa: BLE001  network trouble or a refused request
                     print("[live] Gemini failed:", type(e).__name__, flush=True)
                     failures += 1
@@ -653,11 +745,31 @@ class Session:
                 self.sound.pop(x["id"], None)
                 if x["pending"] and not self.stopping.is_set():  # Gemini did not answer for this one, and there was no draft
                     self._by_local(None, x)
-            if last:
-                return
+
+    def _without(self, batch):
+        """These lines stay as the original only."""
+        with self.lines_lock:
+            for x in batch:
+                if not x["zh"]:
+                    x.update(pending=False, quota=True, waiting=False, shown=time.time())
+                else:
+                    x["pending"] = False
+
+    def _give_up_if_allowed(self):
+        """While today's quota is gone: leave Gemini if the switch says so (it may be turned on later), else say
+        what the viewer gets meanwhile."""
+        if self.engine != "gemini" or time.time() >= self.spent_until:
+            return
+        if S.get("auto_local"):
+            self._leave_gemini("Gemini 今天的額度用完了，直播已改用本機翻譯。")
+        elif S.get("local_translate"):
+            self.warning = "Gemini 今天的額度用完了，原文暫時用本機辨識，翻譯照常。"
+        else:
+            self.warning = "Gemini 今天的額度用完了。開啟「本機翻譯」或「用完改本機」就能繼續翻譯。"
 
     def _leave_gemini(self, why):
-        self.engine, self.warning = "local", why
+        self.engine, self.warning, self.notice = "local", why, ""
+        self._refill()
 
     def _spare(self):
         """The local translation model, loaded now if it could not be at the start."""
@@ -669,23 +781,40 @@ class Session:
         return self.translator
 
     def _by_local(self, model, line):
-        model = model or self._spare()
-        zh = ""
-        if self.target == "en" and line["lang"] == "en":
-            zh = line["text"]
-        elif not self.archive and self.todo.qsize() > BACKLOG:
+        text, zh = line["text"], ""
+        if not self.archive and self.todo.qsize() > BACKLOG and not (self.target == "en" and line["lang"] == "en"):
             line["skipped"] = True
         else:
-            try:
-                zh = textfx.laugh(line["text"], self.target)
-                if not zh and model:
-                    name = {"ja": "Japanese", "en": "English"}.get(line["lang"], "the source language")
-                    zh = P._translate_one(model, name, line["text"], self.target) or ""
-                zh = P.finish(line["text"], zh, self.target) if zh else ""
-            except Exception:  # noqa: BLE001  one bad line must not end the session
-                traceback.print_exc()
+            zh = self._local_zh(model, text, line["lang"])
         with self.lines_lock:
+            if line.get("checked"):  # Gemini has answered meanwhile: its line stands
+                line["pending"] = False
+                return
             line.update(zh=zh, pending=False, shown=time.time())
+
+    def _again(self, model, line, entries):
+        """Translate a line anew for a new word; the old translation stays unless the new one really uses it."""
+        text = line["text"]
+        zh = self._local_zh(model, text, line["lang"])
+        if zh and not words.unmet(entries, text, zh, P.to_trad):
+            with self.lines_lock:
+                if line["text"] == text:
+                    line["zh"] = zh
+
+    def _local_zh(self, model, text, lang):
+        """This computer's translation of one sentence, "" if there is none to be had."""
+        if self.target == "en" and lang == "en":
+            return text
+        try:
+            model = model or self._spare()
+            zh = textfx.laugh(text, self.target)
+            if not zh and model:
+                name = {"ja": "Japanese", "en": "English"}.get(lang, "the source language")
+                zh = P._translate_one(model, name, text, self.target) or ""
+            return P.finish(text, zh, self.target) if zh else ""
+        except Exception:  # noqa: BLE001  one bad line must not end the session
+            traceback.print_exc()
+            return ""
 
     def _by_gemini(self, batch):
         pcm, drafts, at = bytearray(), [], 0.0
@@ -701,18 +830,24 @@ class Session:
             w.setsampwidth(2)
             w.setframerate(RATE)
             w.writeframes(bytes(pcm))
-        job = {"title": self.title, "target": self.target, "lang": batch[-1]["lang"]}
+        own = self._own_zh()
+        job = {"title": self.title, "target": self.target, "lang": batch[-1]["lang"], "hear_only": own}
         got = G.live_lines(job, out.getvalue(), drafts)
         for x in batch:
             src, zh = got.get(x["id"], ("", ""))
-            if not zh:
+            if not (src if own else zh):
                 continue
-            words = P.readings(src) if x["lang"] == "ja" else None
-            zh = P.finish(src, zh, self.target)
+            ruby = P.readings(src) if x["lang"] == "ja" else None
+            if not own:
+                zh = P.finish(src, zh, self.target)
+            elif src == x["text"] and x["zh"]:  # recognition had it right: so has the translation
+                zh = x["zh"]
+            else:
+                zh = self._local_zh(None, src, x["lang"])
             with self.lines_lock:
-                x.update(text=src, zh=zh, pending=False, skipped=False, shown=time.time())
-                if words:
-                    x["words"] = words
+                x.update(text=src, zh=zh or x["zh"], pending=False, skipped=False, checked=True, shown=time.time())
+                if ruby:
+                    x["words"] = ruby
 
 
     # ------------------------------------------------------------ the app's own player (synchronized picture)
@@ -857,10 +992,36 @@ def switch(engine):
     _session.switch(engine)
 
 
+def reword(entries):
+    if running():
+        _session.reword(entries)
+
+
+def close():
+    """The viewer is done with this stream: stop it and clear the screen."""
+    global _session
+    with _lock:
+        stop()
+        _session = None
+
+
+def fill():
+    """"Local translation" has just been turned on."""
+    if running():
+        _session._refill(queued=True)
+
+
+def retune(lang, target):
+    if not running():
+        raise RuntimeError("直播沒有在跟看中。")
+    _session.retune(lang, target)
+
+
 def shutdown():
     """The program is closing: end the session and take its temporary files along."""
     if _session:
         _session.stop()
+        _session.save_record()
         _session._forget_frames()
 
 
@@ -882,6 +1043,7 @@ def start(url, lang, target, engine=""):
             engine = "gemini" if S.use_gemini() else "local"
         elif engine == "gemini" and not S.get("gemini_key"):
             engine = "local"
+        G.reset()
         _session = Session(url, lang, target, engine)
         threading.Thread(target=_session.run, daemon=True).start()
 

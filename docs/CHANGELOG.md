@@ -1,5 +1,33 @@
 # 版本紀錄 / Changelog
 
+## 1.1.1（2026-12-05）
+- 直播啟動和第一句字幕出現前，顯示載入中的動畫和目前步驟
+  *A loading ring and the current step are shown while a stream starts, until the first subtitle appears*
+- 影片和直播畫面左上角新增 ✕：直接關閉（影片仍在片庫）
+  *New close button on the video and live pictures (the video stays in the library)*
+- 直播紀錄自動存檔：右上「紀錄」可查看、刪除、開啟資料夾
+  *Followed streams are saved as text records; view, delete or open the folder from Records*
+- 常用詞存檔後立即套用到現有字幕：讀音馬上更新；有填翻譯的詞會用本機重翻目前影片／直播的相關句子（手動改過的句子不動）
+  *Saved words apply at once: readings update, and lines of the current video / stream are re-translated locally where a word has a translation (hand-edited lines stay)*
+- 右上角新增「常用詞」：像輸入法造詞一樣記下名字和術語（原文、讀音、翻譯），辨識、假名、本機翻譯和 Gemini 都會參考
+  *New Words list (top right): names and terms with reading and translation, followed by recognition, furigana and both translators*
+- 修正設定視窗「快捷鍵／儲存位置」兩列擠在一起
+  *Fixed the Shortcuts / Storage rows in Settings sitting on top of each other*
+- 修正 Gemini 的用量判斷：每分鐘的限制不再被當成「用完」，等一下會自己補上翻譯；只有今天的額度真的用完才改用本機
+  *Fixed Gemini limit handling: a per-minute limit is waited out and caught up; only a used-up daily quota switches to local*
+- 沒翻到的句子，改用本機或打開「用完改本機」後會補翻
+  *Lines left untranslated are filled in after switching to local*
+- 直播途中可以換辨識語言和翻譯語言
+  *Languages can be changed while following a stream*
+- 漂浮字幕的直播句子還沒翻譯時會顯示狀態，右鍵不再像沒反應
+  *Floating live subtitles say when a line has no translation yet, so right-click visibly works*
+- 直播選 Gemini 時多了「本機翻譯」開關：Gemini 只聽原文，翻譯由本機做
+  *New Local translation switch for Gemini on the Live screen: Gemini writes down the original, this computer translates*
+- 修正 Gemini 恢復可用後（例如剛開通付費）仍顯示用完：按 Gemini、開始直播、儲存設定或「重試」都會馬上重新詢問
+  *Fixed "quota used up" lingering after Gemini is available again (e.g. billing just enabled): pressing Gemini, starting a stream, saving settings or Retry asks again at once*
+- 「用完改本機」改成開關樣式
+  *"Switch to local when used up" is now an on / off switch*
+
 ## 1.1.0（2026-12-05）
 - 新增「直播」模式（最上排切換）：邊看直播邊出現辨識與翻譯字幕
   *New Live mode (top bar): subtitles and translation while watching a stream*

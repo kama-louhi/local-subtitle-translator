@@ -9,7 +9,10 @@
   /** The line being spoken: {html, zh, roma} or null. */
   function current() {
     const l = fromLive() ? window.liveLine?.() : state.segs[findIndex(video.currentTime)];
-    return l ? { html: origHTML(l), zh: l.zh || "", roma: state.ruby === "roma" } : null;
+    if (!l) return null;
+    // a live line may have no translation yet (or at all): say so, or asking for it would seem to do nothing
+    const zh = l.zh || (fromLive() ? tr(l.pending ? "（翻譯中…）" : "（這句沒有翻譯）") : "");
+    return { html: origHTML(l), zh, roma: state.ruby === "roma" };
   }
   const wantsZh = () => (fromLive() ? localStorage.liveAllZh === "1" : state.allZh);
   const playing = () => (fromLive() ? true : !video.paused);

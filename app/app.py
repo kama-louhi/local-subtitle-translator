@@ -1,5 +1,6 @@
 import json
 import mimetypes
+import re
 import shutil
 import threading
 import time
@@ -18,6 +19,8 @@ import pipeline as P
 import settings as S
 import shots as C
 import storage
+import words as W
+import records as R
 
 app = FastAPI()
 STATIC = Path(__file__).resolve().parent / "static"
@@ -103,6 +106,7 @@ def get_job(job_id: str):
 
 @app.post("/api/jobs/{job_id}/retry")
 def retry(job_id: str):
+    G.reset()
     job = P.load_job(job_id)
     if not job:
         raise HTTPException(404)
@@ -187,7 +191,8 @@ def post_storage(data_dir: str = Form(""), model_dir: str = Form(""), move: str 
 
 @app.post("/api/settings")
 def post_settings(engine: str = Form(None), gemini_key: str = Form(None), ocr_engine: str = Form(None),
-                  auto_local: str = Form(None), keys: str = Form(None)):
+                  auto_local: str = Form(None), keys: str = Form(None),
+                  local_translate: str = Form(None)):
     if keys is not None:
         try:
             S.update(keys=S.clean_keys(json.loads(keys[:4000])))
@@ -197,6 +202,10 @@ def post_settings(engine: str = Form(None), gemini_key: str = Form(None), ocr_en
             floating.host.rekey()
     if auto_local in ("0", "1"):
         S.update(auto_local=auto_local == "1")
+    if local_translate in ("0", "1"):
+        S.update(local_translate=local_translate == "1")
+        if local_translate == "1":
+            L.fill()  # lines on screen without a translation get one now
     if ocr_engine in ("local", "gemini"):
         S.update(ocr_engine=ocr_engine)
     if gemini_key is not None:
@@ -209,10 +218,12 @@ def post_settings(engine: str = Form(None), gemini_key: str = Form(None), ocr_en
             except Exception as e:  # noqa: BLE001
                 raise HTTPException(400, f"無法連到 Gemini：{e}")
             S.update(gemini_key=gemini_key)
+            G.reset()
             return {**_public_settings(), "model": model}
         S.update(gemini_key="")
     if engine in ("auto", "local"):
         S.update(engine=engine)
+        G.reset()  # saved from the settings window
     return _public_settings()
 
 
@@ -454,10 +465,87 @@ def live_start(url: str = Form(...), lang: str = Form("auto"), target: str = For
     return {"ok": True}
 
 
+@app.post("/api/live/close")
+def live_close():
+    L.close()
+    return {"ok": True}
+
+
+def _record(fn, name):
+    try:
+        return fn(name)
+    except (KeyError, OSError):
+        raise HTTPException(404, "找不到這份紀錄。")
+
+
+@app.get("/api/live/records")
+def live_records():
+    return {"records": R.listing()}
+
+
+@app.get("/api/live/record")
+def live_record(name: str):
+    return {"text": _record(R.read, name)}
+
+
+@app.post("/api/live/records/delete")
+def delete_record(name: str = Form(...)):
+    _record(R.delete, name)
+    return {"records": R.listing()}
+
+
+@app.post("/api/live/records/folder")
+def records_folder():
+    R.open_folder()
+    return {"ok": True}
+
+
 @app.post("/api/live/engine")
 def live_engine(engine: str = Form(...)):
     try:
         L.switch("gemini" if engine == "gemini" else "local")
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.get("/api/words")
+def get_words():
+    return {"words": W.load(), "pending": P.rewording()}
+
+
+@app.post("/api/words")
+def post_words(words: str = Form(...), job: str = Form("")):
+    """The whole list as the page has it now. It takes effect at once, also on the subtitles that are already there.
+    job: the video on screen, whose translations are brought up to date too."""
+    old = W.load()
+    try:
+        new = W.save(json.loads(words[:200000]))
+    except ValueError:
+        raise HTTPException(400, "格式錯誤")
+    changed = W.changed(old, new)
+    if changed:
+        P.words_changed(changed)
+        C.words_changed(changed)
+        L.reword(changed)
+        meant = [x for x in changed if x in new and x["meaning"]]
+        if meant and re.fullmatch(r"[A-Za-z0-9_-]+", job):
+            P.reword(job, meant, L.running())
+    return {"words": new, "pending": P.rewording()}
+
+
+@app.get("/api/words/reading")
+def word_reading(text: str = ""):
+    """A first guess of how a Japanese word is read, for the user to correct."""
+    found = P.readings(text.strip()[:60])
+    guess = "".join(w.get("h") or w["o"] for w in found) if any(w.get("k") for w in found) else ""
+    return {"reading": "" if re.search("[々一-鿿]", guess) else guess}  # a half-read word is no help
+
+
+@app.post("/api/live/language")
+def live_language(lang: str = Form("auto"), target: str = Form("zh")):
+    try:
+        L.retune(lang if lang in ("ja", "en") else "auto", "en" if target == "en" else "zh")
     except RuntimeError as e:
         raise HTTPException(400, str(e))
     return {"ok": True}

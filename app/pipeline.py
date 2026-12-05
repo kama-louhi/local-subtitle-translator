@@ -11,6 +11,7 @@ import site
 import subprocess
 import sys
 import threading
+import traceback
 import time
 from types import SimpleNamespace
 from pathlib import Path
@@ -21,6 +22,7 @@ import paths
 import progress
 import storage
 import textfx
+import words
 
 ROOT = paths.HOME
 DATA, DATA_WARNING = storage.startup_data_dir()  # changed at runtime by set_data_dir()
@@ -606,7 +608,7 @@ def transcribe(job):
     model, dev = _load_whisper()
     lang = job.get("lang_pref")
     lang = None if lang in (None, "", "auto") else lang
-    opts = {"language": lang, "condition_on_previous_text": False, "beam_size": 5}
+    opts = {"language": lang, "condition_on_previous_text": False, "beam_size": 5, "hotwords": words.hotwords()}
     song = song_mode(job)
     mixed = None
     if song:
@@ -663,6 +665,14 @@ def readings(text):
     if _kks is None:
         import pykakasi
         _kks = pykakasi.kakasi()
+    own = words.split(text)
+    if own:
+        before, matched, entry, after = own
+        hira = "".join(x["hira"] for x in _kks.convert(entry["reading"]))
+        w = {"o": matched, "h": hira, "r": "".join(x["hepburn"] for x in _kks.convert(entry["reading"])), "j": 1}
+        if _KANJI.search(matched):
+            w["k"] = 1
+        return (readings(before) if before else []) + [w] + (readings(after) if after else [])
     meal = _MEAL.search(text)
     if meal:
         word = ("ご飯", "ごはん", "gohan") if meal.group() == "ご飯" else ("飯", "めし", "meshi")
@@ -792,10 +802,12 @@ def _good(out, src, target="zh"):
 
 
 def _translate_one(model, src_name, text, target="zh"):
+    if target != "en" and words.exact(text):
+        return words.exact(text)
     if target == "en":
         msgs = [
             {"role": "system", "content": f"You are a subtitle translator. Translate the {src_name} line into natural, "
-                                          "colloquial English and put it in the JSON field en. No Japanese or Chinese in en."},
+                                          "colloquial English and put it in the JSON field en. No Japanese or Chinese in en." + words.note(text)},
             {"role": "user", "content": "最強にかっこいい /no_think"}, {"role": "assistant", "content": '{"en": "Super cool"}'},
             {"role": "user", "content": "ちょっと待って /no_think"}, {"role": "assistant", "content": '{"en": "Wait a sec"}'},
             {"role": "user", "content": text + " /no_think"},
@@ -803,7 +815,7 @@ def _translate_one(model, src_name, text, target="zh"):
         return _ask_one(model, msgs, "en", text, target)
     lang = "日文" if src_name == "Japanese" else "英文"
     msgs = [
-        {"role": "system", "content": f"你是字幕翻譯。把{lang}台詞翻成自然口語的台灣繁體中文，放在 JSON 的 zh 欄位。zh 裡不可以有日文假名。"},
+        {"role": "system", "content": f"你是字幕翻譯。把{lang}台詞翻成自然口語的台灣繁體中文，放在 JSON 的 zh 欄位。zh 裡不可以有日文假名。" + words.note(text)},
         {"role": "user", "content": "最強にかっこいい /no_think"}, {"role": "assistant", "content": '{"zh": "超級帥的"}'},
         {"role": "user", "content": "ちょっと待って /no_think"}, {"role": "assistant", "content": '{"zh": "等一下"}'},
         {"role": "user", "content": text + " /no_think"},
@@ -893,7 +905,8 @@ def translate(job):
                 save_job(job)
 
         try:
-            data = json.loads(_chat(model, [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            glossary = words.note("\n".join(c["text"] for c in chunk))
+            data = json.loads(_chat(model, [{"role": "system", "content": system + glossary}, {"role": "user", "content": user}],
                                    fmt=schema, max_tokens=200 * len(chunk) + 100, on_text=on_text))
             texts = {c["id"]: c["text"] for c in chunk}
             for item in data.get("t", []):
@@ -911,6 +924,83 @@ def translate(job):
             c["zh"] = finish(c["text"], zh, target)
             report(k + 1)
             save_job(job)
+
+
+# ---------------------------------------------------------------- the word list has changed
+_rewording = [0]  # translations being brought up to date right now
+
+
+def reread(lines, entries):
+    """New furigana for the lines that have one of these words -> did anything change?"""
+    done = False
+    for s in lines:
+        if "words" in s and any(words.written(e, s["text"]) for e in entries):
+            new = readings(s["text"])
+            if new != s["words"]:
+                s["words"], done = new, True
+    return done
+
+
+def words_changed(entries):
+    """Finished videos show the new readings (running ones read the list as they go)."""
+    for p in DATA.glob("*/job.json"):
+        try:
+            job = load_job(p.parent.name)
+            if job and job.get("status") in ("done", "error") and reread(job.get("segments") or [], entries):
+                save_job(job)
+        except (OSError, ValueError, KeyError):
+            traceback.print_exc()
+
+
+def rewording():
+    return _rewording[0]
+
+
+def reword(job_id, entries, beside_live=False):
+    """Translate again, in the background, the lines of one video that do not show a new word's translation. Lines the
+    user has edited stay, and so does every old translation unless the new one really uses the word. -> how many.
+    beside_live: a live stream holds the graphics card, with the translation model already in memory."""
+    job = load_job(job_id)
+    if not job or job.get("status") != "done" or target_of(job) != "zh":
+        return 0
+    todo = [(s["start"], s["text"]) for s in job.get("segments") or []
+            if s.get("zh") and not s.get("edited") and words.unmet(entries, s["text"], s["zh"], to_trad)][:200]
+    if todo:
+        _rewording[0] += 1
+        threading.Thread(target=_reword, args=(job_id, todo, entries, beside_live), daemon=True).start()
+    return len(todo)
+
+
+def _reword(job_id, todo, entries, beside_live):
+    held = False
+    try:
+        if not beside_live:
+            held = _gpu.acquire(timeout=600)
+            if not held:
+                return
+
+        def line(start, text):
+            job = load_job(job_id)
+            if not job or job.get("status") != "done":
+                return None, None
+            return job, next((s for s in job["segments"] if s["start"] == start and s["text"] == text and not s.get("edited")), None)
+
+        for start, text in todo:
+            job, seg = line(start, text)
+            if not seg:
+                continue
+            zh = translate_text(dict(job, lang=line_lang(job, seg)), text)
+            if zh and not words.unmet(entries, text, zh, to_trad):
+                job, seg = line(start, text)  # read again: the user may have been busy meanwhile
+                if seg:
+                    seg["zh"] = zh
+                    save_job(job)
+    except Exception:  # noqa: BLE001  the old translations are still there
+        traceback.print_exc()
+    finally:
+        if held:
+            _gpu.release()
+        _rewording[0] -= 1
 
 
 # ---------------------------------------------------------------- redo a single line
@@ -934,7 +1024,7 @@ def _whisper_clip(job, start, end):
     lang = next((line_lang(job, s) for s in job.get("segments", []) if s["start"] <= mid < s["end"]), job.get("lang"))
     try:
         segments, _info = model.transcribe(str(wav), language=lang, vad_filter=False,
-                                           condition_on_previous_text=False, beam_size=5)
+                                           condition_on_previous_text=False, beam_size=5, hotwords=words.hotwords())
         joiner = "" if lang == "ja" else " "
         return joiner.join(s.text.strip() for s in segments).strip()
     finally:

@@ -428,6 +428,7 @@ async function openJob(id) {
   state.job = job;
   state.segs = job.segments || [];
   localStorage.lastJob = id;
+  $("#btnCloseVideo").hidden = false;
   window.loadShots?.(id);
   $("#title").textContent = job.title || "";
   document.title = (job.title || "") + " — " + tr("影片字幕翻譯");
@@ -438,6 +439,59 @@ async function openJob(id) {
   renderAll();
   applyJob(job, true);
 }
+
+// done with this video: back to the empty screen (it stays in the library)
+$("#btnCloseVideo").onclick = () => {
+  if (state.job && video.currentTime > 1) localStorage["pos_" + state.job.id] = video.currentTime;
+  clearTimeout(state.pollTimer);
+  setPicking(false);
+  window.closeShots();
+  video.pause();
+  video.removeAttribute("src");
+  video.load();
+  Object.assign(state, { job: null, segs: [], stopAt: null });
+  bar.job = null;
+  delete localStorage.lastJob;
+  $("#title").textContent = "尚未開啟影片";
+  document.title = tr("影片字幕翻譯");
+  $("#videoEmpty").hidden = false;
+  $("#videoEmpty").textContent = "按「＋ 新增」開始";
+  $("#status").hidden = $("#btnCloseVideo").hidden = true;
+  showTarget(null);
+  showQuality(null);
+  renderAll();
+  updateSeekUI();
+};
+
+// the word list has changed: put what is new on screen, and keep looking while translations are being redone
+let following = 0;
+async function refreshLines() {
+  const id = state.job?.id;
+  if (!id || state.job.status !== "done") return;  // a video being processed is polled anyway
+  const job = await (await fetch(`/api/jobs/${id}`)).json();
+  if (state.job?.id !== id) return;
+  const segs = job.segments || [];
+  segs.slice(0, state.rendered).forEach((s, i) => {
+    const old = state.segs[i], el = lyrics.children[i];
+    if (!old || !el || JSON.stringify([old.words, old.zh]) === JSON.stringify([s.words, s.zh])) return;
+    const next = lineEl(s, i);
+    next.className = el.className;  // what is lit, opened or picked stays so
+    el.replaceWith(next);
+  });
+  state.job = job;
+  state.segs = segs;
+  updateRubySwitch();
+}
+window.wordsChanged = async (pending) => {
+  const mine = ++following;
+  if (state.job) window.loadShots(state.job.id);
+  for (;;) {
+    await refreshLines();
+    if (!pending || mine !== following) return;
+    await new Promise((ok) => setTimeout(ok, 1500));
+    pending = (await (await fetch("/api/words")).json()).pending;
+  }
+};
 
 // translation language of the open video
 function showTarget(job) {
@@ -452,7 +506,7 @@ document.querySelectorAll("#trLang button").forEach((b) => (b.onclick = async ()
   const r = await fetch(`/api/jobs/${id}/target`, { method: "POST", body: fd });
   if (!r.ok) { alert((await r.json().catch(() => ({}))).detail || "切換失敗"); return; }
   const job = await (await fetch(`/api/jobs/${id}`)).json();
-  if (state.job.id !== id) return;
+  if (state.job?.id !== id) return;
   setPicking(false);
   clearTimeout(state.pollTimer);
   const keep = lyrics.scrollTop;
@@ -484,7 +538,7 @@ $("#qualMenu").addEventListener("click", async (e) => {
   fd.append("height", b.dataset.h);
   const r = await fetch(`/api/jobs/${id}/quality`, { method: "POST", body: fd });
   if (!r.ok) { alert(tr((await r.json().catch(() => ({}))).detail || "切換失敗")); return; }
-  if (state.job.id === id) { clearTimeout(state.pollTimer); delete localStorage["notice_" + id]; poll(); }
+  if (state.job?.id === id) { clearTimeout(state.pollTimer); delete localStorage["notice_" + id]; poll(); }
 });
 document.addEventListener("pointerdown", (e) => { if (!qualBox.contains(e.target)) qualBox.classList.remove("open"); });
 
@@ -536,8 +590,9 @@ async function poll() {
 }
 
 $("#btnRetry").onclick = async () => {
-  await fetch(`/api/jobs/${state.job.id}/retry`, { method: "POST" });
-  openJob(state.job.id);
+  const id = state.job.id;
+  await fetch(`/api/jobs/${id}/retry`, { method: "POST" });
+  openJob(id);
 };
 
 // edit / redo a single line

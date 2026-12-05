@@ -89,8 +89,11 @@ Switch to **Live** in the top bar, paste the address of a running stream and pre
 |---|---|
 | Bar underneath | Play / pause, live / synced, quality, volume, floating subtitles, full screen (stays in full screen). The stream keeps playing when you switch to Video |
 | Stream archives | Paste a YouTube archive address (a stream that has only just ended works too); nothing is downloaded first. Subtitles appear about a minute and a half ahead of where you watch. Drag the timeline or click a line to jump |
-| 本機 (Local) / Gemini | Translation engine; can be switched while following. With Gemini the local translation shows first, then Gemini listens again and replaces it with a corrected one (API key needed; a free key allows few requests a day and runs out quickly on a stream) |
-| Auto-switch | Shown with Gemini: switch to local when the quota runs out. When off, only the original text is shown |
+| 本機 (Local) / Gemini | Translation engine; can be switched while following. With Gemini, Gemini listens again, corrects and translates (API key needed; a free key allows few requests a day and runs out quickly on a stream) |
+| Local translation | Shown with Gemini (off by default): Gemini only listens and corrects the original; this computer translates |
+| ✕ (top left of the picture) | Stop and close the stream |
+| Records | Followed streams are saved as text files (data\\live-records): view, delete, open the folder |
+| Auto-switch | Shown with Gemini: switch entirely to local when today's quota runs out. Per-minute limits are simply waited out |
 | Live / Synced | Live: newest picture, subtitles a few seconds later. Synced: picture about 20–25 s behind, subtitles appear as the words are spoken (the stream must carry time information) |
 | Quality | Auto uses YouTube's player; a fixed quality uses the app's own player |
 | Translation | Show all translations (off by default; or right-click a line) |
@@ -110,6 +113,10 @@ Settings → Shortcuts changes the keys for play / pause, back, forward, speed, 
 
 ## Picture quality
 Choose the highest quality when adding a video from a web address. Afterwards the quality button on the player bar changes it (the picture is downloaded again; subtitles stay).
+
+## Your words
+**Words** (top right) keeps names and terms, like teaching an input method: the **word** (required), its **reading** (kana or romaji, guessed for you) and a **translation** (optional).
+Recognition, furigana, the local translator and Gemini follow the list. It takes effect on saving: later recognition and translation follow it, readings on existing subtitles update at once, and for words with a translation the matching lines of the current video / stream are re-translated locally (hand-edited lines stay; an old translation is kept unless the new one uses the word). It is a hint to the models, not a guarantee.
 
 ## Gemini quota
 A notice says when your Gemini quota is used up. With **Switch to local automatically when Gemini quota runs out** on (the default, in Settings), processing carries on locally.

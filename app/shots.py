@@ -13,6 +13,7 @@ import time
 import uuid
 
 import pipeline as P
+import words
 
 lock = threading.Lock()
 _ocr = None
@@ -40,6 +41,18 @@ def annotate(shot):
     if _KANA_KANJI.search(shot.get("text", "")):
         shot["words"] = [w for line in [shot["text"]] for w in P.readings(line)]
     return shot
+
+
+def words_changed(entries):
+    """Captured screen text gets the new readings too."""
+    for p in P.DATA.glob("*/shots.json"):
+        with lock:
+            items = load(p.parent.name)
+            hit = [s for s in items if any(words.written(e, s.get("text", "")) for e in entries)]
+            for s in hit:
+                annotate(s)
+            if hit:
+                save(p.parent.name, items)
 
 
 def _crop(job, t, box):

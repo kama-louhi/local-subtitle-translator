@@ -43,6 +43,7 @@ async function loadShots(id) {
   if (r.ok && shotsJob === id) { shots = await r.json(); renderShots(); }
 }
 window.loadShots = loadShots;
+window.closeShots = () => { shotsJob = null; shots = []; clearMark(); endCapture(); renderShots(); };
 
 shotsEl.addEventListener("click", async (e) => {
   const el = e.target.closest(".shot");

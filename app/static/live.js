@@ -9,7 +9,7 @@
   let quality = +localStorage.liveQual || 0;   // 0 = automatic
   let allZh = localStorage.liveAllZh === "1";  // off unless switched on
   const opened = new Set();                    // lines whose translation was opened by right-click
-  let engine = localStorage.liveEngine || "", hasKey = false, warned = "", autoLocal = true;
+  let engine = localStorage.liveEngine || "", hasKey = false, warned = "", autoLocal = true, localZh = false;
   let yt = {}, told = 0;                       // what the YouTube player reports; when we last told it something
 
   function setMode(mode) {
@@ -17,7 +17,7 @@
     document.body.classList.toggle("live-mode", live);
     $("#app").hidden = live;
     $("#live").hidden = !live;
-    document.querySelectorAll("#modeBar button").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+    document.querySelectorAll("#modeBar [data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
     localStorage.mode = mode;
     if (live) { video.pause(); poll(); } else endShot();  // a stream being followed carries on while the video screen is used
   }
@@ -113,6 +113,8 @@
       if (running) embed(status.video || "");
     }
     $("#liveEmpty").hidden = !!(videoId || token);
+    emptyPicture(running);
+    $("#liveClose").hidden = !(running || videoId || token || status.title || status.lines.length);
     $("#liveCapture").hidden = !(status.state === "live" && status.picture) || !cover.hidden;
     document.querySelectorAll("#liveView button").forEach((b) => {
       b.classList.toggle("on", b.dataset.v === view);
@@ -233,14 +235,18 @@
       b.classList.toggle("on", b.dataset.v === used);
       b.disabled = switching;
     });
-    $("#liveAuto").hidden = used !== "gemini";
-    $("#liveAuto").classList.toggle("on", autoLocal);
+    $("#liveLocal").hidden = $("#liveAuto").hidden = used !== "gemini";
+    for (const [id, on] of [["#liveLocal", localZh], ["#liveAuto", autoLocal]]) {
+      $(id).classList.toggle("on", on);
+      $(id).setAttribute("aria-checked", on);
+    }
   }
   async function readEngine() {
     try {
       const s = await (await fetch("/api/settings")).json();
       hasKey = s.has_key;
       autoLocal = s.auto_local;
+      localZh = s.local_translate;
       if (!engine) engine = s.has_key && s.engine !== "local" ? "gemini" : "local";
       showEngine();
     } catch { /* the server is not answering: poll() retries anyway */ }
@@ -249,7 +255,8 @@
     await readEngine();  // a key may have been added a moment ago
     if (b.dataset.v === "gemini" && !hasKey) { toast("要用 Gemini，請先在設定貼上 API key。"); $("#btnSet").click(); return; }
     if (switching) return;
-    if (running && b.dataset.v !== status.engine) {
+    const changed = b.dataset.v !== status.engine;
+    if (running && (changed || (b.dataset.v === "gemini" && status.warning))) {  // pressed again: ask Gemini again
       switching = true;
       showEngine();
       try {
@@ -258,7 +265,7 @@
         const r = await fetch("/api/live/engine", { method: "POST", body: fd });
         if (!r.ok) throw new Error((await r.json()).detail);
         status.engine = b.dataset.v;
-        if (token && view === "sync" && !status.archive) { stopOwn(); startOwn(); }  // Gemini needs the picture held back longer
+        if (changed && token && view === "sync" && !status.archive) { stopOwn(); startOwn(); }  // Gemini needs the picture held back longer
       } catch (e) {
         toast(e.message);
         return;
@@ -271,12 +278,27 @@
     showEngine();
   }));
 
-  $("#liveAuto").onclick = async () => {
+  // the languages can be changed while following, too
+  ["#liveLang", "#liveTarget"].forEach((id) => ($(id).onchange = async () => {
+    localStorage.liveTarget = $("#liveTarget").value;
+    if (!running) return;
     const fd = new FormData();
-    fd.append("auto_local", autoLocal ? "0" : "1");
+    fd.append("lang", $("#liveLang").value);
+    fd.append("target", $("#liveTarget").value);
+    const r = await fetch("/api/live/language", { method: "POST", body: fd });
+    if (!r.ok) return toast((await r.json()).detail);
+    toast(archive() ? "換語言了，從目前位置重新辨識。" : "換語言了，從下一句開始。");
+    poll();
+  }));
+
+  async function flip(name, on) {
+    const fd = new FormData();
+    fd.append(name, on ? "0" : "1");
     await fetch("/api/settings", { method: "POST", body: fd });
     await readEngine();
-  };
+  }
+  $("#liveLocal").onclick = () => flip("local_translate", localZh);
+  $("#liveAuto").onclick = () => flip("auto_local", autoLocal);
 
   // ------------------------------------------------------------ subtitles
   function setAllZh(on) {
@@ -301,8 +323,22 @@
 
   function lineHTML(l) {
     const zh = l.zh ? `<div class="zh">${esc(l.zh)}</div>`
-      : `<div class="zh pending">${l.pending ? "（翻譯中…）" : l.skipped ? "（來不及翻譯，已跳過）" : l.quota ? "（Gemini 用量用完，沒有翻譯）" : "（這句沒翻出來）"}</div>`;
+      : `<div class="zh pending">${l.pending && l.waiting ? "（等 Gemini 恢復…）" : l.pending ? "（翻譯中…）" : l.skipped ? "（來不及翻譯，已跳過）" : l.quota ? "（Gemini 用量用完，沒有翻譯）" : "（這句沒翻出來）"}</div>`;
     return `${l.shot ? '<span class="tag">畫面</span>' : ""}<div class="orig">${origHTML(l)}</div>${zh}`;
+  }
+
+  /** In place of subtitles that are not there yet: a turning ring, and what is being waited for. */
+  function waiting(title, step) {
+    const key = `${title}|${step}`;
+    if (list.firstElementChild?.dataset.wait !== key) {
+      list.innerHTML = `<div class="hint wait"><i class="spin"></i><b>${esc(title)}</b><span>${esc(step)}</span></div>`;
+      list.firstElementChild.dataset.wait = key;
+    }
+  }
+  function emptyPicture(busy) {
+    const box = $("#liveEmpty"), text = busy ? "載入中…" : "貼上直播或直播存檔網址，按「開始」";
+    if (box.dataset.text !== text) box.textContent = box.dataset.text = text;
+    box.classList.toggle("wait", busy);
   }
 
   let shownLine = null;
@@ -318,8 +354,9 @@
     const timeline = archive();
     shownLine = [...visible].reverse().find((l) => !l.shot && (!timeline || l.when <= place() + 0.2)) || null;
     if (!visible.length) {
-      const hint = timeline ? "辨識中，字幕會陸續出現…" : "聽到說話就會出現字幕…";
-      if (running && list.firstElementChild?.textContent !== tr(hint)) list.innerHTML = `<div class="hint">${hint}</div>`;
+      if (!running) list.querySelector(".hint")?.remove();
+      else if (status.state === "starting") waiting("載入中…", status.message);
+      else waiting("字幕準備中…", timeline ? "辨識中，字幕會陸續出現…" : "聽到說話就會出現字幕…");
       return;
     }
     const have = new Map([...list.querySelectorAll(".line")].map((el) => [+el.dataset.id, el]));
@@ -327,7 +364,7 @@
     let added = false;
     for (const l of visible) {
       let el = have.get(l.id);
-      const key = `${l.text}|${l.zh}|${l.pending}|${state.ruby}`;
+      const key = `${l.text}|${l.zh}|${l.pending}|${l.waiting}|${state.ruby}|${(l.words || []).map((w) => w.r).join()}`;
       const fresh = !el;
       if (fresh) {
         el = document.createElement("div");
@@ -464,7 +501,7 @@
     running = s.state === "starting" || s.state === "live";
     showStart();
     $("#liveDot").hidden = !running;
-    $("#liveState").textContent = s.message;
+    $("#liveState").textContent = (running && (s.warning || s.notice)) || s.message;  // why lines may lack a translation
     $("#liveState").classList.toggle("err", s.state === "error");
     $("#liveTitle").textContent = s.title;
     if (!running) { stopOwn(); if (!cover.hidden) endShot(); }
@@ -500,8 +537,15 @@
         status = { state: "idle", lines: [], relay: {} };
         videoId = null;
         retried = 0;
+        waiting("載入中…", "連接直播中…");  // at once: the first subtitles are some seconds away
+        emptyPicture(true);
         const r = await fetch("/api/live/start", { method: "POST", body: fd });
-        if (!r.ok) { alert(tr((await r.json().catch(() => ({}))).detail || "建立失敗")); return; }
+        if (!r.ok) {
+          list.innerHTML = "";
+          emptyPicture(false);
+          alert(tr((await r.json().catch(() => ({}))).detail || "建立失敗"));
+          return;
+        }
       }
       await new Promise((ok) => setTimeout(ok, 300));
       await poll();
@@ -510,6 +554,22 @@
     }
   });
 
+  // done with this stream: stop it and clear the screen (its record is kept)
+  $("#liveClose").onclick = async () => {
+    stopOwn();
+    endShot();
+    await fetch("/api/live/close", { method: "POST" });
+    embed("");
+    opened.clear();
+    list.innerHTML = "";
+    $("#liveUrl").value = "";
+    status = { state: "idle", lines: [], relay: {} };
+    $("#liveEmpty").hidden = false;
+    emptyPicture(false);
+    $("#liveClose").hidden = true;
+    await poll();
+  };
+
   setAllZh(allZh);
   sound();
   readEngine();
@@ -517,7 +577,7 @@
   $("#liveGear").onclick = () => $("#btnSet").click();
   $("#liveHelp").onclick = () => openHelp("直播");
   $("#liveTarget").value = localStorage.liveTarget || UI_LANG;
-  document.querySelectorAll("#modeBar button").forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
+  document.querySelectorAll("#modeBar [data-mode]").forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
   setMode(localStorage.mode === "live" ? "live" : "video");
   if (localStorage.mode !== "live") poll();  // a session may still be running: light the dot
 })();

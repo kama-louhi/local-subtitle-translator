@@ -12,11 +12,37 @@
 <nav id="modeBar">
   <button data-mode="video" class="on">影片</button>
   <button data-mode="live">直播<i id="liveDot" hidden></i></button>
+  <button type="button" id="btnWords" title="常用詞：名字和術語，辨識和翻譯都會參考">常用詞</button>
 </nav>
+<dialog id="dlgWords">
+  <h2>常用詞</h2>
+  <p class="note">名字、術語記在這裡，辨識和翻譯（本機、Gemini）都會參考。</p>
+  <form id="formWord">
+    <input id="wWord" placeholder="原文（例：兎田ぺこら）" autocomplete="off" spellcheck="false" maxlength="60" required>
+    <input id="wReading" placeholder="讀音（假名／羅馬）" autocomplete="off" spellcheck="false" maxlength="80">
+    <input id="wMeaning" placeholder="翻譯（可不填）" autocomplete="off" maxlength="80">
+    <button id="wAdd" class="pill accent">加入</button>
+  </form>
+  <input id="wFind" type="search" placeholder="搜尋" autocomplete="off" hidden>
+  <ul id="wordList"></ul>
+  <div class="actions"><button type="button" class="pill" onclick="dlgWords.close()">關閉</button></div>
+</dialog>
+<dialog id="dlgRec">
+  <h2>直播紀錄</h2>
+  <p class="note">跟看直播時自動存成文字檔。</p>
+  <ul id="recList"></ul>
+  <pre id="recText" hidden></pre>
+  <div class="actions">
+    <button type="button" class="pill" id="recFolder">開啟資料夾</button>
+    <button type="button" class="pill" id="recBack" hidden>返回</button>
+    <button type="button" class="pill" onclick="dlgRec.close()">關閉</button>
+  </div>
+</dialog>
 <div id="live" hidden>
   <section id="liveLeft">
     <iframe id="liveFrame" title="直播畫面" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" hidden></iframe>
     <video id="liveVideo" playsinline disablepictureinpicture hidden></video>
+    <button type="button" id="liveClose" class="closeMedia" title="關閉直播" hidden>✕</button>
     <div id="liveEmpty">貼上直播或直播存檔網址，按「開始」</div>
     <button type="button" id="liveCapture" class="pill capture" title="在畫面上框出文字來辨識和翻譯" hidden><svg viewBox="0 0 24 24"><path d="M3 3h6v2H5v4H3V3zm12 0h6v6h-2V5h-4V3zM3 15h2v4h4v2H3v-6zm16 0h2v6h-6v-2h4v-4zM8 8h8v2h-3v6h-2v-6H8V8z"/></svg>擷取畫面文字</button>
     <div id="liveCap" hidden>
@@ -32,6 +58,7 @@
     <header id="liveHead">
       <div id="liveTitle"></div>
       <button type="button" id="liveAllZh" class="pill" title="顯示全部翻譯（也可以在單句上按右鍵）">翻譯</button>
+      <button type="button" id="liveRecords" class="pill" title="看過的直播自動存下的文字紀錄">紀錄</button>
       <button type="button" id="liveHelp" class="hic" title="操作手冊"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 17h-2v-2h2v2zm2.1-7.7-.9.9c-.7.7-1.2 1.3-1.2 2.8h-2v-.5c0-1.1.5-2.1 1.2-2.8l1.2-1.3c.4-.4.6-.9.6-1.400a2 2 0 0 0-4 0H8a4 4 0 0 1 8 0c0 .9-.4 1.7-.9 2.3z"/></svg></button>
       <button type="button" id="liveGear" class="hic" title="設定"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.7 7.7 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.3 7.3 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.3 7.3 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.7 7.7 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.3 7.3 0 0 0 1.7 1L11 21h4l.4-2.7a7.3 7.3 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5A3.5 3.5 0 1 1 13 8.5a3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
     </header>
@@ -40,7 +67,8 @@
       <select id="liveLang" title="直播語言"><option value="auto">自動偵測</option><option value="ja">日文</option><option value="en">英文</option></select>
       <select id="liveTarget" title="翻譯成"><option value="zh">繁體中文</option><option value="en">English</option></select>
       <div class="seg" id="liveEngine" title="翻譯引擎"><button type="button" data-v="local">本機</button><button type="button" data-v="gemini">Gemini</button></div>
-      <button type="button" id="liveAuto" class="pill" title="Gemini 用量用完時，自動改用本機" hidden>用完改本機</button>
+      <button type="button" id="liveLocal" class="switch" role="switch" title="Gemini 只聽原文，翻譯由本機做" hidden><span>本機翻譯</span><i></i></button>
+      <button type="button" id="liveAuto" class="switch" role="switch" title="Gemini 用量用完時，自動改用本機" hidden><span>用完改本機</span><i></i></button>
       <button id="liveStart" class="pill accent">開始</button>
     </form>
     <div id="liveBar">
@@ -76,6 +104,7 @@
   <!-- ============ LEFT: video ============ -->
   <section id="left">
     <div id="videoWrap">
+      <button type="button" id="btnCloseVideo" class="closeMedia" title="關閉影片（片庫裡還在）" hidden>✕</button>
       <button id="btnCapture" class="pill" title="在畫面上框出文字來辨識和翻譯"><svg viewBox="0 0 24 24"><path d="M3 3h6v2H5v4H3V3zm12 0h6v6h-2V5h-4V3zM3 15h2v4h4v2H3v-6zm16 0h2v6h-6v-2h4v-4zM8 8h8v2h-3v6h-2v-6H8V8z"/></svg>擷取畫面文字</button>
       <div id="shotMark" hidden></div>
       <div id="capLayer" hidden>
@@ -378,5 +407,7 @@
 <script src="/static/help.js"></script>
 <script src="/static/live.js"></script>
 <script src="/static/float.js"></script>
+<script src="/static/words.js"></script>
+<script src="/static/records.js"></script>
 </body>
 </html>

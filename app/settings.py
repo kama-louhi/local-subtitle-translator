@@ -19,6 +19,7 @@ KEY_CODES = {**{f"Key{c}": ord(c) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}, **{f"D
              "BracketLeft": 0xDB, "Backslash": 0xDC, "BracketRight": 0xDD, "Quote": 0xDE}
 MODIFIERS = {"Alt": 1, "Ctrl": 2, "Shift": 4}
 DEFAULTS = {"keys": {}, "engine": "auto", "ocr_engine": "local", "gemini_key": "", "gemini_model": "", "auto_local": True,
+            "local_translate": False,
             "data_dir": "", "model_dir": ""}  # empty = default folders
 
 
@@ -79,4 +80,5 @@ def public():
     k = s["gemini_key"]
     return {"engine": s["engine"], "ocr_engine": s["ocr_engine"], "has_key": bool(k), "key_hint": (k[:4] + "…" + k[-4:]) if len(k) > 10 else "",
             "gemini_model": s["gemini_model"], "model_dir": s["model_dir"], "auto_local": bool(s["auto_local"]),
+            "local_translate": bool(s["local_translate"]),
             "keys": {**DEFAULT_KEYS, **clean_keys(s.get("keys"))}}
