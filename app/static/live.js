@@ -77,10 +77,16 @@
   let pip = false;
   const pipButtons = document.querySelectorAll(".btnPip");
   const intoPip = (v) => v.requestPictureInPicture().then(() => true, () => false);
-  const markPip = () => pipButtons.forEach((b) => {
-    if (desktop) b.hidden = false;
-    b.classList.toggle("on", !!(document.pictureInPictureElement || window.pipWindow.source()));
-  });
+  function markPip() {
+    pipButtons.forEach((b) => {
+      if (desktop) b.hidden = false;
+      b.classList.toggle("on", !!(document.pictureInPictureElement || window.pipWindow.source()));
+    });
+    // the picture that is in the small window is not shown here as well (it still plays: sound and subtitles come from it)
+    const inPip = document.pictureInPictureElement;
+    const away = window.pipWindow.source() || (inPip === mirror ? own : inPip);
+    [own, video].forEach((v) => v.classList.toggle("away", v === away));
+  }
   // A stream shown there as it is would get a timeline and skip buttons, as a file does. A live copy of our player's
   // picture has neither; the sound and the timing of the subtitles stay with our player.
   const mirror = document.createElement("video");

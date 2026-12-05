@@ -94,13 +94,19 @@ def ollama_exe():
     return exe if os.path.exists(exe) else ""
 
 
+# For a translation server this app starts: the same translations out of less memory. By itself it keeps old requests in
+# up to 8 GB of RAM, and stores its working memory at twice the size needed. Anything already set by the user wins.
+LEAN = {"LLAMA_ARG_CACHE_RAM": "0", "OLLAMA_FLASH_ATTENTION": "1", "OLLAMA_KV_CACHE_TYPE": "q8_0",
+        "OLLAMA_NUM_PARALLEL": "1", "OLLAMA_MAX_LOADED_MODELS": "1"}
+
+
 def _serve(env):
     return subprocess.Popen([ollama_exe(), "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
 def _own_env(folder, url):
-    return {**os.environ, "OLLAMA_MODELS": folder, "OLLAMA_HOST": url.split("//")[1]}
+    return {**LEAN, **os.environ, "OLLAMA_MODELS": folder, "OLLAMA_HOST": url.split("//")[1]}
 
 
 def start_ollama(url=""):
@@ -206,7 +212,7 @@ def model_elsewhere(model):
 def ollama_env():
     """Environment for an Ollama server started by this app."""
     chosen = chosen_models()
-    return {**os.environ, "OLLAMA_MODELS": chosen} if chosen else None
+    return {**LEAN, **os.environ, **({"OLLAMA_MODELS": chosen} if chosen else {})}
 
 
 def pick_folder(initial=""):

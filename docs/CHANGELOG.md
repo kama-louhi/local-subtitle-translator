@@ -1,5 +1,15 @@
 # 版本紀錄 / Changelog
 
+## 1.1.8（2026-12-06）
+- 顯示卡記憶體少用約 0.8GB、記憶體少用約 1.2GB：語音辨識和翻譯改用較省的格式，翻譯程式不再保留舊紀錄快取
+  *About 0.8 GB less graphics memory and 1.2 GB less RAM: leaner number formats for recognition and translation, and no cache of old requests*
+- 直播停止後馬上釋放翻譯模型占用的顯示卡記憶體
+  *Stopping a stream gives the translation model's graphics memory back at once*
+- 直播用 Gemini 翻譯（沒開「本機翻譯」）時，本機翻譯模型要用到才載入，省約 3GB
+  *Streaming with Gemini translation, the local model is only loaded if it is needed: about 3 GB less*
+- 開著子母畫面時，主畫面不再重複顯示畫面
+  *While the picture is in the small window, the main window no longer shows it too*
+
 ## 1.1.7（2026-12-06）
 - 直播和直播存檔更省資源：字幕沒有變化就不重傳，紀錄檔沒有新內容就不重寫
   *Streams and archives take less of the computer: unchanged subtitles are not sent again, and the record is only written when there is something new*

@@ -571,6 +571,9 @@ body.floatpage { margin: 0; height: 100vh; display: flex; align-items: center; j
 #live.splitting iframe { pointer-events: none; }
 #live:fullscreen #liveSplit { display: none; }
 #pipMirror { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+video.away { opacity: 0; }
+.awayNote { display: none; position: absolute; top: 50%; left: 0; right: 0; transform: translateY(-50%); text-align: center; color: #777; font-size: 15px; pointer-events: none; }
+video.away + .awayNote { display: block; }
 .btnPip svg { fill: currentColor; }
 .btnPip.on { background: #fff !important; color: #000; border-radius: 50%; }
 .btnPip.on svg { fill: #000; }

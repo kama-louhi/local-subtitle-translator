@@ -354,13 +354,15 @@ class Session:
             model, device = P._load_whisper(live=True)
             if device == "CPU":
                 self.listening = "收聽中（沒有可用的 NVIDIA 顯示卡，用 CPU 辨識）"
-            self.message = "準備翻譯模型…"
-            try:
-                translator = self.translator = self._load_translator()
-            except Exception:  # noqa: BLE001  with Gemini the local model is only the spare
-                if self.engine != "gemini":
-                    raise
-                traceback.print_exc()
+            # with Gemini translating, the local model is only a spare: it takes no graphics memory until it is needed
+            if self.engine != "gemini" or S.get("local_translate"):
+                self.message = "準備翻譯模型…"
+                try:
+                    translator = self.translator = self._load_translator()
+                except Exception:  # noqa: BLE001
+                    if self.engine != "gemini":
+                        raise
+                    traceback.print_exc()
             if self.stopping.is_set():
                 return
             translating = threading.Thread(target=self._translate, args=(translator,), daemon=True)
@@ -392,11 +394,12 @@ class Session:
                 self.state, self.message = "ended", "已停止。"
             del model
             gc.collect()
+            self._unload_translator()
             P._gpu.release()
 
     def _load_translator(self, wanted=False):
         """wanted: the local model is about to be used, so it is worth downloading (not for a spare beside Gemini)."""
-        name = P.pick_model()
+        name = P.pick_model(spare=500)  # recognition stays loaded beside it for as long as the stream runs
         other = [] if P.OLLAMA_MODEL else [m for m in (P.MODEL_BIG, P.MODEL_SMALL) if m != name]
         # the other size will do: slower or rougher beats a long download
         found = next((m for m in [name] + other if m in P.find_model(m)), None)
@@ -410,6 +413,14 @@ class Session:
             raise RuntimeError(f"翻譯模型 {name} 還沒下載。")
         requests.post(f"{P.OLLAMA_URL}/api/generate", json={"model": name, "keep_alive": "10m"}, timeout=120)
         return name
+
+    def _unload_translator(self):
+        """The stream is over: give the graphics memory back now, not minutes later (a game may be waiting for it)."""
+        if self.translator:
+            try:
+                requests.post(f"{P.OLLAMA_URL}/api/generate", json={"model": self.translator, "keep_alive": 0}, timeout=10)
+            except requests.RequestException:
+                pass
 
     def _download(self, name):
         """First use on this computer: fetch the translation model, saying how far it has got."""
@@ -1046,7 +1057,7 @@ class Session:
         name = "Japanese" if re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", one) else "English"
         if self.target == "en" and name == "English":
             return one
-        zh = textfx.laugh(one, self.target) or (self.translator and P._translate_one(self.translator, name, one, self.target))
+        zh = textfx.laugh(one, self.target) or (self._spare() and P._translate_one(self.translator, name, one, self.target))
         return P.finish(one, zh, self.target) if zh else ""
 
     def read_picture(self, crop, when=None):

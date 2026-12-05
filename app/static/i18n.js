@@ -139,6 +139,8 @@ EN["關閉子母畫面"] = "Close picture in picture";
 
 EN["字幕（按右鍵看中文）"] = "Subtitles (right-click for the translation)";
 
+EN["畫面在子母畫面中"] = "The picture is in the small window";
+
 const PATTERNS = [
   [/^延遲 (\d+) 秒$/, (m) => `${m[1]} s behind`],
   [/^［原生字幕］([\s\S]*)$/, (m) => "[Uploaded subs] " + m[1]],

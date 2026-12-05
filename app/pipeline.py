@@ -58,7 +58,8 @@ def loaded_model():
     return next((m for m in want if m in names), None)
 
 
-def pick_model():
+def pick_model(spare=0):
+    """spare: MB that must stay free beside the larger model."""
     if OLLAMA_MODEL:
         return OLLAMA_MODEL
     try:  # unload whatever Ollama holds so the measurement is honest
@@ -67,7 +68,7 @@ def pick_model():
         time.sleep(1.5)
     except Exception:  # noqa: BLE001
         pass
-    return MODEL_BIG if free_vram_mb() >= 6300 else MODEL_SMALL
+    return MODEL_BIG if free_vram_mb() >= 6300 + spare else MODEL_SMALL
 
 
 # ---------------------------------------------------------------- CUDA DLLs (Windows)
@@ -536,7 +537,7 @@ def _load_whisper(live=False):
     def load(name, device, kind):
         return WhisperModel(name, device=device, compute_type=kind, download_root=storage.whisper_root())
 
-    for kind in ("float16", "int8_float16"):  # the second needs less memory, and older cards only manage that
+    for kind in ("int8_float16", "float16"):  # the first needs about 1 GB less memory and hears as well
         try:
             model = load(WHISPER_MODEL, "cuda", kind)
             # an old driver, a missing library or too little memory may only show once the card is put to work
