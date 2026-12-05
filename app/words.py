@@ -127,6 +127,10 @@ def written(entry, text):
     return _in(entry["word"], text) >= 0
 
 
+def any_written(text):
+    return any(written(x, text) for x in _items())
+
+
 def concerns(entry, text, heard=None):
     """Heard or written in a line: by the word itself, or by its reading (recognition may only get the sound).
     heard: the line's sound, if the caller has worked it out already."""
@@ -175,8 +179,8 @@ def note_all():
     items = _items()
     if not items:
         return ""
-    return ("Glossary from the user (names and terms of these videos). When one is heard or seen, write it in src exactly "
-            "as listed, and in the translation use the rendering given after the arrow (put it into the requested "
+    return ("Glossary from the user (names and terms of these videos). Only when one is really, clearly spoken or seen, "
+            "write it in src as listed (never put a listed word where something else, noise or music is heard), and in the translation use the rendering given after the arrow (put it into the requested "
             "language if that differs): " + "；".join(map(_entry, items[:200])))
 
 

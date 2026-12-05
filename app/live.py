@@ -637,7 +637,7 @@ class Session:
     def _piece(self, model, audio, waiting, when):
         hints = words.hotwords()
 
-        def hear(language):
+        def hear(language, hints=hints):
             found, info = model.transcribe(audio, language=language, vad_filter=True, condition_on_previous_text=False,
                                            beam_size=3, without_timestamps=True, hotwords=hints)
             return list(found), info
@@ -648,7 +648,13 @@ class Session:
             english = sum(x["lang"] == "en" for x in self.lines[-20:] if "lang" in x)
             segments, info = hear("en" if english > japanese else "ja")
         joiner = "" if info.language == "ja" else " "
-        text = joiner.join(s.text.strip() for s in segments).strip()
+
+        def said(found):
+            return joiner.join(s.text.strip() for s in found if not P._CREDITS.match(s.text.strip())).strip()
+
+        text = said(segments)
+        if hints:
+            text = P.honest(text, lambda: said(hear(info.language, None)[0]))
         if not text or text == hints or P._MADE_UP.match(text) or not re.search(r"\w", text) or text.lower().strip(" .!") == "you":
             return
         line = {"text": text, "zh": "", "lang": info.language, "at": time.time(),

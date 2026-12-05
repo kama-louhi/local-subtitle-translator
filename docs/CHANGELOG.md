@@ -1,5 +1,11 @@
 # 版本紀錄 / Changelog
 
+## 1.1.5（2026-12-05）
+- 過濾語音辨識在音樂或雜音時自己編出的字句（例如「作詞・作曲・編曲 初音ミク」）
+  *Credit lines that recognition invents over music or noise (such as 「作詞・作曲・編曲 初音ミク」) are filtered out*
+- 常用詞不再那麼容易冒出來：辨識到常用詞時會不帶提示再聽一次，聽起來對不上就不採用
+  *Listed words no longer pop up so readily: a line with one is heard again without the hint, and is only believed if both hearings sound alike*
+
 ## 1.1.4（2026-12-05）
 - 直播下方的控制列平常隱藏，滑鼠移到畫面下方才出現（暫停時保持顯示）；出現時字幕清單和彈幕跟著往上移，不會被擋住
   *The live control bar stays out of the way until the mouse moves to the bottom of the picture (kept while paused); the subtitle list and the chat move up with it so nothing hides behind it*

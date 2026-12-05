@@ -548,7 +548,26 @@ def _load_whisper(live=False):
 
 
 # stock phrases Whisper invents over instrumental parts when nothing is filtered out
-_MADE_UP = re.compile(r"^(ご(清|視)聴(頂き|いただき)?ありがとうございま(した|す)|チャンネル登録.{0,12}|thanks? (you )?for watching)[。.!！]*$", re.I)
+ALIKE = 0.6  # how alike (by sound) two hearings must be for a prompted word to be believed
+# Credits that recognition invents over music or noise (learnt from video subtitles): nobody says them
+_CREDITS = re.compile(r"^(作詞|作曲|編曲)([・･、,/／&＆ 　]*(作詞|作曲|編曲))*([ 　:：・]*初音ミク|([・･、,/／&＆ 　]+(作詞|作曲|編曲))+[ 　:：]*\S{0,12})[。.!！]*$")
+_MADE_UP = re.compile(r"^(ご(清|視)聴(頂き|いただき)?ありがとうございま(した|す)|チャンネル登録.{0,12}|thanks? (you )?for watching)[。.!！]*$|"
+                      + _CREDITS.pattern, re.I)
+
+
+def _heard_as(text):
+    return re.sub(r"\W", "", words._sound("".join(w.get("h", w["o"]) for w in readings(text)))).lower()
+
+
+def honest(text, hear_plain):
+    """Recognition told to expect the user's words also "hears" them in laughter, music and noise. A text with a listed
+    word is checked against the same sound heard without that hint (hear_plain() -> text): it stands if both sound
+    alike, otherwise what was heard unprompted does."""
+    if not words.any_written(text):
+        return text
+    plain = hear_plain().strip()
+    alike = difflib.SequenceMatcher(None, _heard_as(text), _heard_as(plain), autojunk=False).ratio()
+    return text if alike >= ALIKE else "" if _MADE_UP.match(plain) else plain
 
 
 def song_mode(job):
@@ -616,6 +635,13 @@ def _transcribe_runs(model, audio, runs, opts):
                 yield SimpleNamespace(start=a / 16000 + s.start, end=min(a / 16000 + s.end, b / 16000), text=s.text, lang=lang)
 
 
+def _plain(model, audio, lang):
+    """One short stretch of sound, recognized without any hint."""
+    segments, _info = model.transcribe(audio, language=lang, vad_filter=False, condition_on_previous_text=False,
+                                       beam_size=5, without_timestamps=True)
+    return ("" if lang == "ja" else " ").join(s.text.strip() for s in segments)
+
+
 def line_lang(job, seg):
     """Language of one line: lines in the video's other language carry their own."""
     return seg.get("lang") or job.get("lang")
@@ -649,12 +675,18 @@ def transcribe(job):
     job["segments"] = []
     set_stage(job, "transcribe", 0, f"辨識歌詞中（{dev}）…" if song else f"辨識語音中（{dev}）…")
     last_save = time.time()
+    sound = None if song else audio
     for s in segments:
-        text = s.text.strip()
-        if not text or (song and (s.end - s.start < 0.3 or _MADE_UP.match(text))):
+        text, spoken = s.text.strip(), s.lang if mixed else job["lang"]
+        if opts["hotwords"] and words.any_written(text):
+            if sound is None:
+                from faster_whisper.audio import decode_audio
+                sound = decode_audio(job["media"], sampling_rate=16000)
+            clip = sound[max(0, int((s.start + offset - 0.2) * 16000)):int((s.end + offset + 0.2) * 16000)]
+            text = honest(text, lambda: _plain(model, clip, spoken))
+        if not text or _CREDITS.match(text) or (song and (s.end - s.start < 0.3 or _MADE_UP.match(text))):
             continue
         seg = {"id": len(job["segments"]), "start": round(s.start + offset, 2), "end": round(s.end + offset, 2), "text": text}
-        spoken = s.lang if mixed else job["lang"]
         if spoken != job["lang"]:
             seg["lang"] = spoken
         if spoken == "ja":
@@ -1162,7 +1194,8 @@ def _whisper_clip(job, start, end):
         segments, _info = model.transcribe(str(wav), language=lang, vad_filter=False,
                                            condition_on_previous_text=False, beam_size=5, hotwords=words.hotwords())
         joiner = "" if lang == "ja" else " "
-        return joiner.join(s.text.strip() for s in segments).strip()
+        text = joiner.join(s.text.strip() for s in segments).strip()
+        return honest(text, lambda: _plain(model, str(wav), lang))
     finally:
         del model
         gc.collect()
