@@ -23,6 +23,9 @@ def prepare():
     if getattr(sys, "frozen", False):  # windowed exe has no console: keep a log file instead
         sys.stdout = sys.stderr = open(LOG, "w", encoding="utf-8", buffering=1)
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+    # with only the floating subtitles open the main window is minimized: it must keep running at full speed
+    os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-background-timer-throttling "
+                          "--disable-renderer-backgrounding --disable-backgrounding-occluded-windows")
     # ffmpeg / nvidia-smi / yt-dlp helpers must not flash black console windows
     original = subprocess.Popen.__init__
 
@@ -85,6 +88,43 @@ def start_server():
     raise RuntimeError("本機伺服器啟動失敗")
 
 
+class FloatingWindow:
+    """The floating subtitles (see overlay.py); the main window steps aside meanwhile."""
+
+    def __init__(self, main):
+        self.main, self.overlay = main, None
+        main.events.closed += self.close
+
+    def open(self):
+        import floating
+        from overlay import Overlay
+
+        def closed():
+            if self.overlay is shown:
+                self.overlay = None
+                floating.closed()
+                try:
+                    self.main.restore()
+                except Exception:  # noqa: BLE001  the main window is already going away
+                    traceback.print_exc()
+
+        shown = self.overlay = Overlay(floating.current, floating.ask, closed)
+        try:
+            shown.start()
+        except RuntimeError:
+            self.overlay = None
+            raise
+        self.main.minimize()
+
+    def close(self):
+        if self.overlay:
+            self.overlay.stop()
+
+    def rekey(self):
+        if self.overlay:
+            self.overlay.rekey()
+
+
 def selftest():
     """Check that everything needed for processing was packaged. Results go to data/app.log."""
     import pipeline as P
@@ -121,7 +161,13 @@ def selftest():
     check("readings", lambda: len(P.readings("今日はいい天気")))
     check("opencc", lambda: len(P.to_trad("软件")))
     check("yt-dlp", lambda: __import__("yt_dlp").version.__version__)
+    def downloads():
+        # loaded only when needed, so a packaging mistake here would first show in the middle of the user's work
+        import huggingface_hub
+        return huggingface_hub.snapshot_download.__name__
+
     check("whisper", whisper)
+    check("model download", downloads)
     def ocr():
         import numpy as np
         import shots
@@ -130,6 +176,14 @@ def selftest():
 
     check("ocr", ocr)
     check("webview", lambda: __import__("webview").__name__)
+    def overlay():
+        import overlay as O
+        picture, _ = O.draw({"tokens": [{"o": "今日", "r": "きょう"}, {"o": "は", "r": ""}], "zh": "今天"}, 720, True, False)
+        O.draw({}, 720, True, True, hover=True)
+        assert picture.size[0] > 40
+        return picture.size
+
+    check("overlay", overlay)
     check("server", server)
     print("SELFTEST", "PASSED" if ok else "FAILED")
     return 0 if ok else 1
@@ -147,15 +201,21 @@ def main():
         import webview
 
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
-        webview.create_window(TITLE, url, width=1400, height=860, min_size=(900, 600),
-                              background_color="#000000", text_select=True)
+        main_window = webview.create_window(TITLE, url, width=1400, height=860, min_size=(900, 600),
+                                            background_color="#000000", text_select=True)
+        if "app" in sys.modules:  # we serve the page ourselves (not a copy that was already running)
+            import floating
+
+            floating.host = FloatingWindow(main_window)
         # not private: display preferences and playback positions survive restarts
         webview.start(private_mode=False, storage_path=str(paths.HOME / "data" / "webview"))
     except Exception:  # noqa: BLE001
         traceback.print_exc()
         import ctypes
-        ctypes.windll.user32.MessageBoxW(0, f"啟動失敗，詳細內容在：\n{LOG}\n\n{traceback.format_exc()[-600:]}", TITLE, 0x10)
+        ctypes.windll.user32.MessageBoxW(0, f"啟動失敗，詳細內容在： / Could not start. Details in:\n{LOG}\n\n{traceback.format_exc()[-600:]}", TITLE, 0x10)
         os._exit(1)
+    if "live" in sys.modules:
+        sys.modules["live"].shutdown()
     os._exit(0)  # stop the worker thread together with the window
 
 

@@ -82,6 +82,38 @@ Under **Settings → Storage folders**:
 ## Inserting lines
 To add a missed line, pause there, press **+ Insert line** above the transcript, type the original and save (an empty translation is filled in), or use re-recognize to have that time range listened to.
 
+## Live mode
+Switch to **Live** in the top bar, paste the address of a running stream and press Start. The stream plays on the left, subtitles appear on the right. Queued videos wait until the live session stops, and nothing is saved to the library. A dropped connection is re-established automatically.
+
+| Control | What it does |
+|---|---|
+| Bar underneath | Play / pause, live / synced, quality, volume, floating subtitles, full screen (stays in full screen). The stream keeps playing when you switch to Video |
+| Stream archives | Paste a YouTube archive address (a stream that has only just ended works too); nothing is downloaded first. Subtitles appear about a minute and a half ahead of where you watch. Drag the timeline or click a line to jump |
+| 本機 (Local) / Gemini | Translation engine; can be switched while following. With Gemini the local translation shows first, then Gemini listens again and replaces it with a corrected one (API key needed; a free key allows few requests a day and runs out quickly on a stream) |
+| Auto-switch | Shown with Gemini: switch to local when the quota runs out. When off, only the original text is shown |
+| Live / Synced | Live: newest picture, subtitles a few seconds later. Synced: picture about 20–25 s behind, subtitles appear as the words are spoken (the stream must carry time information) |
+| Quality | Auto uses YouTube's player; a fixed quality uses the app's own player |
+| Translation | Show all translations (off by default; or right-click a line) |
+| Capture text | Freezes the current picture; draw a box to read and translate text |
+
+## Floating subtitles
+- **Full screen** (F): the current line floats over the picture. Drag it anywhere, right-click for the translation, scroll to change the size.
+- **Subtitles only**: press the floating subtitles icon. The main window minimizes and a subtitle frame stays on top of everything.
+  - Drag the middle to move it, a side or corner to resize; hover for play / pause, translation and close. Right-click also toggles the translation.
+  - **Ctrl+Alt+S** makes it **see-through** (like a voice overlay): only the words show and the mouse passes through. Press again to get the frame back.
+  - **Ctrl+Alt+T** toggles the translation, **Ctrl+Alt+X** closes. Exclusive full-screen games may cover it; use borderless window mode.
+  - Floating subtitles opened on the live screen carry on, together with the stream, after you switch to Video.
+  - The web version uses the browser's own small window.
+
+## Shortcuts
+Settings → Shortcuts changes the keys for play / pause, back, forward, speed, mute, full screen, and the three floating-subtitle keys above (those need Ctrl or Alt).
+
+## Picture quality
+Choose the highest quality when adding a video from a web address. Afterwards the quality button on the player bar changes it (the picture is downloaded again; subtitles stay).
+
+## Gemini quota
+A notice says when your Gemini quota is used up. With **Switch to local automatically when Gemini quota runs out** on (the default, in Settings), processing carries on locally.
+
 ## Known limits
 - Mixed Japanese/English is only separated at pauses, for stretches of about a second or more; single English words inside a sentence and English in songs are not detected separately
 - Uploaded subtitles with heavy effects that cannot be tidied up are replaced by speech recognition; the title then shows **Messy CC, used speech**

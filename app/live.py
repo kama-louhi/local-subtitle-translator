@@ -1,0 +1,905 @@
+"""Follow a live stream: pull its sound, cut it at pauses, recognize and translate each piece as it arrives.
+A stream's archive (any finished YouTube video) can be followed the same way: nothing is downloaded first, the
+subtitles are made a little ahead of wherever the viewer is.
+
+Nothing here touches the video library: a live session only exists in memory until it is stopped."""
+import gc
+import io
+import queue
+import re
+import subprocess
+import tempfile
+import threading
+import time
+import traceback
+import wave
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urljoin
+
+import requests
+
+import gemini as G
+import pipeline as P
+import settings as S
+import shots as C
+import textfx
+
+RATE = 16000
+MAX_PIECE = 7.0      # never wait longer than this for a pause
+PAUSE = 0.6          # silence that ends a sentence
+KEEP_LINES = 300
+BACKLOG = 5          # translations waiting; older ones are skipped so the subtitles stay current
+RETRIES = 5          # reconnections in a row that did not last
+IDLE_STOP = 90       # nobody has been watching for this long (page closed): stop and free the graphics card
+SYNC_BACK = 16       # seconds of finished pieces the synchronized picture starts behind (time to recognize and translate)
+SYNC_BACK_GEMINI = 22
+GEMINI_EVERY = 6     # seconds between requests: lines that arrive meanwhile go together (free keys allow few requests)
+GEMINI_EVERY_DRAFTED = 20  # the same, when the local translation is already on screen
+GEMINI_BATCH = 16
+FRAMES = 4           # captured pictures kept while their text is being boxed
+
+AHEAD = 90           # archive: seconds of subtitles prepared ahead of the viewer
+RESUME = 45          # archive: start preparing again when less than this is left
+KEEP_ARCHIVE = 4000
+END = 15             # this close to the length of an archive, no more sound means it is over
+
+_lock = threading.Lock()
+_session = None
+
+
+def _headers(info):
+    return "".join(f"{k}: {v}\r\n" for k, v in (info.get("http_headers") or {}).items())
+
+
+def _source(info):
+    source = {"url": info.get("url"), "headers": _headers(info), "hls": "m3u8" in (info.get("protocol") or ""),
+              "http": dict(info.get("http_headers") or {})}
+    if info.get("protocol") == "http_dash_segments" and info.get("fragments"):
+        base = info.get("fragment_base_url") or ""
+        source["pieces"] = [f.get("url") or base + f.get("path", "") for f in info["fragments"]]
+    return source
+
+
+def _pictures(info):
+    """{height: format} the app's own player and the screenshots can take the picture from. Sites like YouTube
+    send picture and sound separately: then "separate" asks the player to add the sound stream."""
+    best = {}
+    for f in info.get("formats") or []:
+        height = f.get("height") or 0
+        if not f.get("url") or f.get("vcodec") == "none" or height > 1080:
+            continue
+        rank = (str(f.get("vcodec") or "").startswith("avc"), f.get("acodec") != "none", f.get("tbr") or 0)
+        if height not in best or rank > best[height][0]:
+            best[height] = (rank, f)
+    return {h: dict(_source(f), separate=f.get("acodec") == "none") for h, (_, f) in best.items()}
+
+
+def _choose(pictures, height):
+    """The best picture not above `height` (else the smallest there is), or None."""
+    if not pictures:
+        return None
+    fitting = [h for h in pictures if h <= height]
+    return pictures[max(fitting) if fitting else min(pictures)]
+
+
+def _input(source, back=1):
+    """ffmpeg input arguments; back = how many pieces behind the newest one to start (HLS only)."""
+    args = ["-rw_timeout", "15000000"] + (["-headers", source["headers"]] if source["headers"] else [])
+    if source["hls"]:
+        args += ["-live_start_index", str(-back)]
+    return args + ["-i", source["url"]]
+
+
+def _piece_at(source, when):
+    """(number of the little file holding second `when`, seconds into it)."""
+    number = max(0, min(len(source["pieces"]) - 1, int(when / source["each"])))
+    return number, max(0.0, when - number * source["each"])
+
+
+def _fetch(url, headers):
+    r = requests.get(url, headers=headers, timeout=20)
+    r.raise_for_status()
+    return r.content
+
+
+def _feed(source, first, into, done):
+    """Pour the little files, one after another, into ffmpeg."""
+    try:
+        for url in source["pieces"][first:]:
+            if done.is_set():
+                break
+            into.write(_fetch(url, source["http"]))
+    except (OSError, ValueError, requests.RequestException) as e:  # ffmpeg stopped listening, or the network failed
+        if not done.is_set():
+            print("[live] reading the archive stopped:", type(e).__name__)
+    finally:
+        try:
+            into.close()
+        except OSError:
+            pass
+
+
+def playlist(source):
+    """The pieces an HLS stream currently offers: [{url, length, time, init}]. time is when the piece was
+    broadcast (None if the stream does not say), which is what lines the subtitles up with the picture."""
+    if not source["hls"]:
+        return []
+    r = requests.get(source["url"], headers=source["http"], timeout=10)
+    r.raise_for_status()
+    pieces, when, length, init = [], None, None, None
+    for line in r.text.splitlines():
+        line = line.strip()
+        if line.startswith("#EXT-X-PROGRAM-DATE-TIME:"):
+            when = datetime.fromisoformat(line.split(":", 1)[1].replace("Z", "+00:00")).timestamp()
+        elif line.startswith("#EXTINF:"):
+            length = float(line[8:].split(",")[0])
+        elif line.startswith("#EXT-X-MAP:"):
+            found = re.search(r'URI="([^"]+)"', line)
+            init = found and urljoin(r.url, found.group(1))
+        elif line and not line.startswith("#") and length is not None:
+            pieces.append({"url": urljoin(r.url, line), "length": length, "time": when, "init": init})
+            when, length = (when + length if when else None), None
+    return pieces
+
+
+def _quick_sound(info):
+    """The sound of an archive in pieces (HLS) where the site offers it: YouTube hands out the single-file
+    version hardly faster than it plays, the pieces many times faster."""
+    pieced = [f for f in info.get("formats") or []
+              if f.get("url") and f.get("acodec") != "none" and "m3u8" in (f.get("protocol") or "")]
+    only_sound = [f for f in pieced if f.get("vcodec") == "none"]
+    if only_sound:
+        return only_sound[-1]
+    return min(pieced, key=lambda f: f.get("height") or 0) if pieced else info
+
+
+def resolve(url):
+    """-> {sound, pictures, title, video (YouTube id or ""), archive, duration}."""
+    import yt_dlp
+    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True, "format": "bestaudio/worst"}) as ydl:
+        info = ydl.extract_info(url, download=False)
+    video = info.get("id", "") if info.get("extractor_key") == "Youtube" else ""
+    duration = float(info.get("duration") or 0)
+    if info.get("live_status") == "is_upcoming":
+        raise RuntimeError("這個直播還沒開始。")
+    # not every site says that a stream is live: with no length either, it is treated as one
+    archive = not info.get("is_live") and bool(duration or video)
+    if archive and not video:  # watching along needs the site's own player
+        raise RuntimeError("只有 YouTube 的直播存檔可以在這裡看。其他網站請用「影片」模式新增。")
+    if archive and not duration:
+        raise RuntimeError("這個直播剛結束，YouTube 還在整理存檔，晚一點再試。")
+    sound, pictures = _source(info), _pictures(info)
+    if archive:  # a file, read from wherever the viewer is: none of the live-stream handling applies
+        sound = _source(_quick_sound(info))
+        pieced = [f for f in info.get("formats") or [] if "m3u8" in (f.get("protocol") or "")]
+        pictures = _pictures({"formats": pieced}) or pictures
+        for source in (sound, *pictures.values()):
+            source["hls"] = False
+            if source.get("pieces"):
+                # A stream that has only just ended: YouTube still hands it out as thousands of little files of
+                # equal length, each playable by itself. Their address alone gives just the first one.
+                each = duration / len(source["pieces"])
+                source["each"] = round(each) if round(each) and abs(each - round(each)) < 0.05 else each
+    for picture in pictures.values():
+        if picture["separate"]:
+            picture["sound"] = sound
+    return {"sound": sound, "pictures": pictures, "title": info.get("title") or url, "video": video,
+            "archive": archive, "duration": duration}
+
+
+class Session:
+    def __init__(self, url, lang, target, engine="local"):
+        self.url, self.target, self.engine = url, target, engine
+        self.warning = ""          # something the viewer should be told, such as Gemini running out
+        self.sound = {}            # line id -> its sound, until translated: Gemini may be chosen at any moment
+        self.switched = False      # the viewer has just chosen the other engine
+        self.lang = None if lang in (None, "", "auto") else lang
+        self.state, self.message, self.title, self.video = "starting", "連接直播中…", "", ""
+        self.lines, self.next_id = [], 0
+        self.lines_lock = threading.Lock()
+        self.stopping = threading.Event()
+        self.seen = time.time()
+        self.ffmpeg = None
+        self.audio = bytearray()   # not yet recognized, 16-bit mono
+        self.head = None           # broadcast time of the first sample in it, if the stream says
+        self.pictures = {}         # height -> source with picture, for the app's own player and screenshots
+        self.translator = None
+        self.timed = False         # the stream carries broadcast times
+        self.relay = None          # ffmpeg feeding the app's own player
+        self.relay_info = {"token": "", "base": None}
+        self.frames = {}           # id -> captured picture
+        self.folder = None
+        self.audio_lock = threading.Lock()
+        self.ended = False         # no more sound is coming
+        self.archive, self.duration = False, 0.0
+        self.position = 0.0        # archive: where the viewer is
+        self.heard = []            # archive: [from, to] already turned into subtitles
+        self.times = {}            # captured picture id -> its place in the video
+        self.todo = queue.Queue()  # lines waiting for translation
+
+    # ------------------------------------------------------------ control
+    def stop(self):
+        self.stopping.set()
+        if self.ffmpeg and self.ffmpeg.poll() is None:
+            self.ffmpeg.kill()
+        self.stop_relay()
+
+    def switch(self, engine):
+        """The other translation engine, from the next lines on, without stopping."""
+        if engine == "gemini" and not S.get("gemini_key"):
+            raise RuntimeError("要用 Gemini，請先在設定貼上 API key。")
+        if engine == "local" and not self.translator and self.state == "live":
+            self.translator = self._load_translator()  # says what is missing, and the engine stays as it was
+        self.engine, self.warning, self.switched = engine, "", True
+
+    def _forget_frames(self):
+        folder, self.folder = self.folder, None
+        self.frames = {}
+        if folder:
+            try:
+                folder.cleanup()
+            except OSError:  # a picture is still being sent: Windows cleans the temporary folder later
+                pass
+
+    def stop_relay(self):
+        if self.relay and self.relay.poll() is None:
+            self.relay.kill()
+
+    def snapshot(self, at=None):
+        self.seen = time.time()
+        if at is not None and self.archive:
+            self.position = max(0.0, min(at, self.duration))
+        with self.lines_lock:
+            lines = [dict(x) for x in self.lines]
+        if self.archive:  # hours of subtitles would be too much to send every time: those around the viewer
+            lines = sorted((x for x in lines if self.position - 600 <= (x["when"] or 0) <= self.position + AHEAD + 60),
+                           key=lambda x: x["when"] or 0)
+        return {"state": self.state, "message": self.message, "title": self.title, "video": self.video,
+                "target": self.target, "lines": lines, "now": time.time(), "timed": self.timed,
+                "picture": bool(self.pictures), "heights": sorted(self.pictures, reverse=True), "relay": dict(self.relay_info), "engine": self.engine, "warning": self.warning,
+                "archive": self.archive, "duration": self.duration, "heard": [list(x) for x in self.heard]}
+
+    # ------------------------------------------------------------ work (the caller already holds the GPU)
+    def run(self):
+        model = translator = None
+        try:
+            found = resolve(self.url)
+            self.title, self.video, self.pictures = found["title"], found["video"], found["pictures"]
+            self.archive, self.duration = found["archive"], found["duration"]
+            self.message = "載入語音辨識模型…"
+            model, _dev = P._load_whisper()
+            self.message = "準備翻譯模型…"
+            try:
+                translator = self.translator = self._load_translator()
+            except Exception:  # noqa: BLE001  with Gemini the local model is only the spare
+                if self.engine != "gemini":
+                    raise
+                traceback.print_exc()
+            if self.stopping.is_set():
+                return
+            translating = threading.Thread(target=self._translate, args=(translator,), daemon=True)
+            translating.start()
+            if self.archive:
+                self.state = "live"
+                self._follow(model, found["sound"])
+            else:
+                threading.Thread(target=self._listen, args=(found["sound"],), daemon=True).start()
+                self.state, self.message = "live", "收聽中…"
+                self._recognize(model)
+            self.todo.put(None)
+            self._wait_for(translating)
+            if not self.stopping.is_set():
+                self.state, self.message = "ended", "直播已結束或中斷。"
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            self.state, self.message = "error", f"錯誤：{e}"
+        finally:
+            # why a session ended is otherwise impossible to tell afterwards (ASCII only: any console can print it)
+            why = "stopped" if self.stopping.is_set() else "error" if self.state == "error" else "the sound ended"
+            print(f"[live] session over ({why}) after {self.next_id} lines", flush=True)
+            self.stop()
+            self._forget_frames()
+            if self.state in ("starting", "live"):
+                self.state, self.message = "ended", "已停止。"
+            del model
+            gc.collect()
+            P._gpu.release()
+
+    def _load_translator(self):
+        name = P.pick_model()
+        try:
+            have = {m["name"] for m in requests.get(f"{P.OLLAMA_URL}/api/tags", timeout=5).json().get("models", [])}
+        except Exception:
+            raise RuntimeError("連不到 Ollama。請確認 Ollama 有在執行。")
+        if name not in have and f"{name}:latest" not in have:
+            raise RuntimeError(f"翻譯模型 {name} 還沒下載。先用「影片」模式處理一部影片就會自動下載。")
+        requests.post(f"{P.OLLAMA_URL}/api/generate", json={"model": name, "keep_alive": "10m"}, timeout=120)
+        return name
+
+    def _listen(self, source):
+        """Keep the sound coming: connections to a stream drop now and then, so reconnect while it is still on."""
+        failures = 0
+        try:
+            while not self.stopping.is_set():
+                started = time.time()
+                self._pull(source)
+                if self.stopping.is_set():
+                    break
+                failures = 0 if time.time() - started > 60 else failures + 1
+                if failures > RETRIES:
+                    break
+                self.message = "重新連接中…"
+                self.stopping.wait(2)
+                try:
+                    found = resolve(self.url)
+                    if found["archive"]:  # it has ended: do not start over from the beginning of the recording
+                        break
+                    source, self.pictures = found["sound"], found["pictures"]
+                except Exception as e:  # noqa: BLE001  the stream is over, or the network is gone
+                    print("[live] cannot reconnect:", e)
+                    break
+        finally:
+            self.ended = True
+
+    def _pull(self, source):
+        head = None
+        try:
+            pieces = playlist(source)
+            head = pieces[-1]["time"] if pieces else None  # ffmpeg is told to start at this piece
+        except Exception as e:  # noqa: BLE001  without broadcast times the subtitles still work, only unsynchronized
+            print("[live] no broadcast times:", type(e).__name__)
+        with self.audio_lock:
+            self.audio.clear()
+            self.head = head
+        self.timed = head is not None
+        cmd = [P.ffmpeg_exe(), "-nostdin", "-loglevel", "error", *_input(source), "-vn", "-ac", "1", "-ar", str(RATE), "-f", "s16le", "pipe:1"]
+        started, received = time.time(), 0
+        with tempfile.TemporaryFile() as errors:
+            self.ffmpeg = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errors)
+            if self.stopping.is_set():  # stopped while it was being launched
+                self.ffmpeg.kill()
+            while True:
+                block = self.ffmpeg.stdout.read(RATE)  # half a second
+                if not block:
+                    break
+                if not received and self.state == "live":
+                    self.message = "收聽中…"
+                received += len(block)
+                with self.audio_lock:
+                    self.audio += block
+                    self._cut_front(len(self.audio) - RATE * 2 * 60)  # if we ever fall a minute behind, drop the oldest sound
+            self.ffmpeg.wait()
+            if not self.stopping.is_set():
+                errors.seek(0)
+                why = re.sub(r"https?://\S+", "<url>", errors.read()[-600:].decode("utf-8", "replace")).strip()
+                print(f"[live] sound stopped after {time.time() - started:.0f}s ({received / RATE / 2:.0f}s received, "
+                      f"exit {self.ffmpeg.returncode}) {why}", flush=True)
+
+    def _recognize(self, model):
+        import numpy as np
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+        vad = VadOptions(min_silence_duration_ms=300, speech_pad_ms=150)
+        while not self.stopping.is_set():
+            if time.time() - self.seen > IDLE_STOP:
+                print("[live] nobody is watching any more: stopping", flush=True)
+                self.stop()
+                break
+            time.sleep(0.25)
+            with self.audio_lock:
+                raw = bytes(self.audio[:int(RATE * (MAX_PIECE + 1)) * 2])
+                head = self.head
+                behind = len(self.audio) / 2 / RATE
+            raw = raw[:len(raw) // 2 * 2]
+            length = len(raw) // 2
+            if length < RATE and not self.ended:
+                continue
+            if length == 0:
+                break
+            audio = np.frombuffer(raw, np.int16).astype("float32") / 32768
+            speech = get_speech_timestamps(audio, vad)
+            if not speech:
+                self._drop(length if self.ended else max(0, length - RATE // 2))
+                continue
+            cut = self._cut_point(np, audio, speech, behind)
+            if cut is None:
+                continue
+            self._drop(cut)
+            self._piece(model, audio[:cut], behind - cut / RATE, head and head + speech[0]["start"] / RATE)
+
+    # ------------------------------------------------------------ archives: stay a little ahead of the viewer
+    def _wanted(self):
+        """Where to listen from now, or None while there is enough ahead of the viewer."""
+        at = self.position
+        for start, end in self.heard:
+            if start - 1 <= at <= end + 5:
+                return end if end < self.duration - 0.5 and end - at < RESUME else None
+        return max(0.0, at - 1) if at < self.duration - 0.5 else None
+
+    def _follow(self, model, sound):
+        failures = 0
+        while not self.stopping.is_set():
+            if time.time() - self.seen > IDLE_STOP:
+                print("[live] nobody is watching any more: stopping", flush=True)
+                self.stop()
+                break
+            start = self._wanted()
+            if start is None:
+                self.message = "字幕已準備好"
+                self.stopping.wait(0.3)
+                continue
+            self.message = "辨識中…"
+            if self._stretch(model, sound, start):
+                failures = 0
+                continue
+            failures += 1
+            if failures > RETRIES:
+                raise RuntimeError("讀不到這個存檔的聲音。")
+            self.stopping.wait(2)
+            try:  # the address of the sound runs out after some hours
+                found = resolve(self.url)
+                sound, self.pictures = found["sound"], found["pictures"]
+            except Exception as e:  # noqa: BLE001
+                print("[live] cannot reconnect:", type(e).__name__)
+
+    def _stretch(self, model, sound, start):
+        """Listen on from `start` until far enough ahead, or the viewer jumps elsewhere. False: reading failed."""
+        import numpy as np
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+        vad = VadOptions(min_silence_duration_ms=300, speech_pad_ms=150)
+        span = next((x for x in self.heard if abs(x[1] - start) < 0.01), None)
+        again = ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]
+        output = ["-vn", "-ac", "1", "-ar", str(RATE), "-f", "s16le", "pipe:1"]
+        done = threading.Event()
+        if sound.get("pieces"):
+            first, into = _piece_at(sound, start)
+            cmd = [P.ffmpeg_exe(), "-loglevel", "error", "-i", "pipe:0", "-ss", f"{into:.2f}", *output]
+            reader = self.ffmpeg = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            threading.Thread(target=_feed, args=(sound, first, reader.stdin, done), daemon=True).start()
+        else:
+            cmd = [P.ffmpeg_exe(), "-nostdin", "-loglevel", "error", *again, "-ss", f"{start:.2f}", *_input(sound), *output]
+            reader = self.ffmpeg = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        buffer, head, self.ended = bytearray(), start, False
+        full = int(RATE * (MAX_PIECE + 1)) * 2
+        try:
+            while not self.stopping.is_set():
+                while not self.ended and len(buffer) < full:
+                    block = reader.stdout.read(RATE)
+                    self.ended = not block
+                    buffer += block
+                raw = bytes(buffer[:full // 2 * 2])
+                raw = raw[:len(raw) // 2 * 2]
+                length = len(raw) // 2
+                if not length:  # the end of the sound: of the video, or a broken connection
+                    if head >= self.duration - END:  # the sound is often a little shorter than the length given
+                        if span:
+                            span[1] = self.duration
+                        else:
+                            self.heard.append([start, self.duration])
+                        return True
+                    return head > start + 1
+                audio = np.frombuffer(raw, np.int16).astype("float32") / 32768
+                speech = get_speech_timestamps(audio, vad)
+                if speech:
+                    cut = self._cut_point(np, audio, speech, len(buffer) / 2 / RATE) or length
+                else:
+                    cut = length if self.ended else max(1, length - RATE // 2)
+                piece_at = head
+                del buffer[:cut * 2]
+                head += cut / RATE
+                if speech:
+                    self._piece(model, audio[:cut], 0, max(0.01, piece_at + speech[0]["start"] / RATE))
+                if span is None:
+                    span = [start, head]
+                    self.heard.append(span)
+                else:
+                    span[1] = head
+                following = next((x for x in self.heard if x is not span and x[0] - 0.01 <= head <= x[1]), None)
+                if following:  # ran into a part heard earlier
+                    span[0], span[1] = min(span[0], following[0]), following[1]
+                    self.heard.remove(following)
+                    return True
+                at = self.position
+                if at < span[0] - 1 or at > span[1] + 5 or span[1] - at > AHEAD:
+                    return True
+            return True
+        finally:
+            done.set()
+            if reader.poll() is None:
+                reader.kill()
+
+    def _cut_point(self, np, audio, speech, behind):
+        """Sample to cut at, or None to keep listening."""
+        length, last = len(audio), speech[-1]["end"]
+        if self.ended or length - last >= PAUSE * RATE:
+            return length if self.ended else min(length, last + RATE // 5)
+        if length < MAX_PIECE * RATE:
+            return None
+        if len(speech) > 1:  # cut in the latest gap
+            return (speech[-2]["end"] + speech[-1]["start"]) // 2
+        step, start = RATE // 10, length - int(2.5 * RATE)  # nobody pauses: cut at the quietest moment
+        quiet = min(range(start, length - step, step), key=lambda i: float(np.abs(audio[i:i + step]).mean()))
+        return quiet + step // 2
+
+    def _drop(self, samples):
+        with self.audio_lock:
+            self._cut_front(samples * 2)
+
+    def _cut_front(self, size):
+        """Forget the oldest bytes of sound (the caller holds audio_lock)."""
+        if size <= 0:
+            return
+        size = min(size, len(self.audio))
+        del self.audio[:size]
+        if self.head:
+            self.head += size / 2 / RATE
+
+    def _piece(self, model, audio, waiting, when):
+        def hear(language):
+            found, info = model.transcribe(audio, language=language, vad_filter=True, condition_on_previous_text=False,
+                                           beam_size=3, without_timestamps=True)
+            return list(found), info
+
+        segments, info = hear(self.lang)
+        if not self.lang and info.language not in ("ja", "en"):  # a short noise is easily taken for some other language
+            japanese = sum(x["lang"] == "ja" for x in self.lines[-20:] if "lang" in x)
+            english = sum(x["lang"] == "en" for x in self.lines[-20:] if "lang" in x)
+            segments, info = hear("en" if english > japanese else "ja")
+        joiner = "" if info.language == "ja" else " "
+        text = joiner.join(s.text.strip() for s in segments).strip()
+        if not text or P._MADE_UP.match(text) or not re.search(r"\w", text) or text.lower().strip(" .!") == "you":
+            return
+        line = {"text": text, "zh": "", "lang": info.language, "at": time.time(),
+                "length": round(len(audio) / RATE, 1), "behind": round(max(waiting, 0), 1), "pending": True, "when": when}
+        if info.language == "ja":
+            line["words"] = P.readings(text)
+        self._add(line)
+        self.sound[line["id"]] = (audio * 32767).astype("int16").tobytes()
+        self.todo.put(line)
+
+    def _add(self, line):
+        with self.lines_lock:
+            line["id"] = self.next_id
+            self.next_id += 1
+            self.lines.append(line)
+            del self.lines[:-(KEEP_ARCHIVE if self.archive else KEEP_LINES)]
+
+    def _translate(self, model):
+        """Every line gets the local model's Chinese at once; with Gemini chosen, Gemini then listens again and improves
+        it. Gemini alone is too slow to wait for, and a free key runs out of requests quickly."""
+        better = queue.Queue()
+        refining = threading.Thread(target=self._refine, args=(better,), daemon=True)
+        refining.start()
+        while not self.stopping.is_set():
+            try:
+                line = self.todo.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            if line is None:
+                break
+            if (self.archive and not line.get("later") and not self.todo.empty()
+                    and not self.position - 30 <= line["when"] <= self.position + AHEAD + 30):
+                line["later"] = True  # the viewer has jumped elsewhere: what is on screen there comes first
+                self.todo.put(line)
+                continue
+            if self.engine != "gemini":
+                self.sound.pop(line["id"], None)
+                self._by_local(model, line)
+                continue
+            if self._drafting():
+                self._by_local(model, line)
+            better.put(line)  # only now, so a draft can never overwrite what Gemini says
+        better.put(None)
+        self._wait_for(refining)
+
+    def _wait_for(self, thread, seconds=60):
+        """Let the last lines be translated; but after "stop" nobody waits, so the next session can start at once
+        (a request still under way ends on its own)."""
+        until = time.time() + seconds
+        while thread.is_alive() and not self.stopping.is_set() and time.time() < until:
+            thread.join(0.2)
+        thread.join(2)
+
+    def _drafting(self):
+        """With Gemini: show local translations meanwhile? Not if the user asked never to fall back to them."""
+        return bool(self.translator and S.get("auto_local"))
+
+    def _refine(self, todo):
+        asked, failures, gap = 0.0, 0, GEMINI_EVERY
+        while not self.stopping.is_set():
+            try:
+                line = todo.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            if line is None:
+                return
+            if self.switched:  # a fresh start: no waiting left over from before
+                self.switched, asked, failures, gap = False, 0.0, 0, GEMINI_EVERY
+            # when there is something to read already, ask less often: each request then carries more lines
+            while (self.engine == "gemini" and not self.switched and not self.stopping.is_set()
+                   and time.time() - asked < (max(gap, GEMINI_EVERY_DRAFTED) if not line["pending"] else gap)):
+                self.stopping.wait(0.2)
+            batch, last = [line], False
+            while len(batch) < GEMINI_BATCH and not todo.empty():
+                more = todo.get()
+                if more is None:
+                    last = True
+                    break
+                batch.append(more)
+            if self.stopping.is_set():
+                return
+            if self.engine == "gemini":
+                asked = time.time()
+                try:
+                    self._by_gemini(batch)
+                    failures, gap, self.warning = 0, GEMINI_EVERY, ""
+                except G.GeminiQuota:
+                    print("[live] Gemini quota used up", flush=True)
+                    if self.engine != "gemini":  # the viewer has already moved to the local model
+                        pass
+                    elif S.get("auto_local"):
+                        self._leave_gemini("你的 Gemini 用量已經用完了，直播已自動改用本機翻譯。")
+                    else:  # stay with Gemini, as the user chose: try again in a while
+                        self.warning, gap = "你的 Gemini 用量已經用完了。沒有開啟自動切換，暫時只顯示原文。", 60
+                        for x in batch:
+                            with self.lines_lock:
+                                x.update(pending=False, quota=True, shown=time.time())
+                except Exception as e:  # noqa: BLE001  network trouble or a refused request
+                    print("[live] Gemini failed:", type(e).__name__, flush=True)
+                    failures += 1
+                    if self.engine == "gemini" and (failures >= 3 or "API key" in str(e)):
+                        self._leave_gemini("Gemini 無法使用，直播改用本機翻譯。請到設定檢查 API key。")
+            for x in batch:
+                self.sound.pop(x["id"], None)
+                if x["pending"] and not self.stopping.is_set():  # Gemini did not answer for this one, and there was no draft
+                    self._by_local(None, x)
+            if last:
+                return
+
+    def _leave_gemini(self, why):
+        self.engine, self.warning = "local", why
+
+    def _spare(self):
+        """The local translation model, loaded now if it could not be at the start."""
+        if not self.translator:
+            try:
+                self.translator = self._load_translator()
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+        return self.translator
+
+    def _by_local(self, model, line):
+        model = model or self._spare()
+        zh = ""
+        if self.target == "en" and line["lang"] == "en":
+            zh = line["text"]
+        elif not self.archive and self.todo.qsize() > BACKLOG:
+            line["skipped"] = True
+        else:
+            try:
+                zh = textfx.laugh(line["text"], self.target)
+                if not zh and model:
+                    name = {"ja": "Japanese", "en": "English"}.get(line["lang"], "the source language")
+                    zh = P._translate_one(model, name, line["text"], self.target) or ""
+                zh = P.finish(line["text"], zh, self.target) if zh else ""
+            except Exception:  # noqa: BLE001  one bad line must not end the session
+                traceback.print_exc()
+        with self.lines_lock:
+            line.update(zh=zh, pending=False, shown=time.time())
+
+    def _by_gemini(self, batch):
+        pcm, drafts, at = bytearray(), [], 0.0
+        for x in batch:
+            data = self.sound.get(x["id"], b"")
+            length = len(data) / 2 / RATE
+            drafts.append({"id": x["id"], "start": round(at, 1), "end": round(at + length, 1), "draft": x["text"]})
+            pcm += data + bytes(RATE)  # half a second of silence between sentences
+            at += length + 0.5
+        out = io.BytesIO()
+        with wave.open(out, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(RATE)
+            w.writeframes(bytes(pcm))
+        job = {"title": self.title, "target": self.target, "lang": batch[-1]["lang"]}
+        got = G.live_lines(job, out.getvalue(), drafts)
+        for x in batch:
+            src, zh = got.get(x["id"], ("", ""))
+            if not zh:
+                continue
+            words = P.readings(src) if x["lang"] == "ja" else None
+            zh = P.finish(src, zh, self.target)
+            with self.lines_lock:
+                x.update(text=src, zh=zh, pending=False, skipped=False, shown=time.time())
+                if words:
+                    x["words"] = words
+
+
+    # ------------------------------------------------------------ the app's own player (synchronized picture)
+    def play(self, token, synced, height=0):
+        """The stream as fragmented MP4 for a <video> element, played at normal speed from a few pieces back."""
+        source = _choose(self.pictures, height or 720)
+        if not source:
+            raise RuntimeError("這個直播沒有可以直接播放的畫面。")
+        back, base = 1, None
+        pieces = playlist(source)
+        if pieces:
+            if synced:
+                total = 0.0
+                for back, piece in enumerate(reversed(pieces), 1):
+                    total += piece["length"]
+                    if total >= (SYNC_BACK_GEMINI if self.engine == "gemini" else SYNC_BACK):
+                        break
+            base = pieces[-back]["time"]
+        self.stop_relay()
+        paced = ["-readrate", "1", "-readrate_initial_burst", "3"]
+        inputs, maps = [*paced, *_input(source, back)], []
+        if source["separate"]:  # -isync keeps the two in step even if one starts a piece later
+            inputs += [*paced, "-isync", "0", *_input(source["sound"], back)]
+            maps = ["-map", "0:v:0", "-map", "1:a:0"]
+        cmd = [P.ffmpeg_exe(), "-nostdin", "-loglevel", "error", *inputs, *maps, "-c", "copy", "-bsf:a", "aac_adtstoasc", "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+               "-frag_duration", "500000", "-f", "mp4", "pipe:1"]
+        relay = self.relay = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.relay_info = {"token": token, "base": base}
+
+        def chunks():
+            try:
+                while not self.stopping.is_set():
+                    block = relay.stdout.read1(65536)
+                    if not block:
+                        break
+                    yield block
+            finally:
+                if relay.poll() is None:
+                    relay.kill()
+
+        return chunks()
+
+    # ------------------------------------------------------------ screenshots
+    def grab(self, when, height=0):
+        """Keep the full frame shown at broadcast time `when` (or the newest one) -> its id."""
+        source = _choose(self.pictures, height or 1080)  # the sharper, the better the text is read
+        if not source:
+            raise RuntimeError("這個直播沒有可以擷取的畫面。")
+        if not self.folder:
+            self.folder = tempfile.TemporaryDirectory(prefix="ytt-live-")
+        folder = Path(self.folder.name)
+        name = f"{time.time_ns():x}"
+        png, offset = folder / f"{name}.png", 0.0
+        pieces = playlist(source)
+        if self.archive and source.get("pieces"):
+            number, offset = _piece_at(source, max(when or 0, 0))
+            clip = folder / f"{name}.seg"
+            clip.write_bytes(_fetch(source["pieces"][number], source["http"]))
+            args = ["-i", str(clip), "-ss", f"{min(offset, source['each'] - 0.1):.2f}"]
+        elif self.archive:
+            clip, args = None, ["-ss", f"{max(when or 0, 0):.2f}", *_input(source)]
+        elif pieces:
+            piece = pieces[-1]
+            if when and pieces[0]["time"]:
+                piece = next((p for p in reversed(pieces) if p["time"] <= when), pieces[0])
+                offset = min(max(when - piece["time"], 0.0), max(piece["length"] - 0.1, 0.0))
+            data = b""
+            for url in (piece["init"], piece["url"]):
+                if url:
+                    r = requests.get(url, headers=source["http"], timeout=20)
+                    r.raise_for_status()
+                    data += r.content
+            clip = folder / f"{name}.seg"
+            clip.write_bytes(data)
+            args = ["-i", str(clip), "-ss", f"{offset:.2f}"]
+        else:
+            clip, args = None, _input(source)
+        self.times[name] = when
+        r = subprocess.run([P.ffmpeg_exe(), "-nostdin", "-y", "-loglevel", "error", *args, "-frames:v", "1", str(png)],
+                           capture_output=True, timeout=40)
+        if clip:
+            clip.unlink(missing_ok=True)
+        if r.returncode != 0 or not png.exists():
+            raise RuntimeError("擷取畫面失敗，請再試一次。")
+        self.frames[name] = png
+        while len(self.frames) > FRAMES:
+            self.frames.pop(next(iter(self.frames))).unlink(missing_ok=True)
+        return name
+
+    def read_box(self, frame, box):
+        """Read and translate the boxed part of a captured frame; the result joins the subtitle list."""
+        png = self.frames.get(frame)
+        if not png or not png.exists():
+            raise RuntimeError("這張畫面已經過期，請重新擷取。")
+        x, y, w, h = (max(0.0, min(1.0, v)) for v in box)
+        crop = png.with_name(f"{png.stem}-crop.png")
+        vf = f"crop=iw*{w:.5f}:ih*{h:.5f}:iw*{x:.5f}:ih*{y:.5f}"
+        r = subprocess.run([P.ffmpeg_exe(), "-nostdin", "-y", "-loglevel", "error", "-i", str(png), "-vf", vf, str(crop)],
+                           capture_output=True, timeout=40)
+        if r.returncode != 0 or not crop.exists():
+            raise RuntimeError("框得太小了，請框大一點。")
+        zh = ""
+        try:
+            use = (self.engine == "gemini" or S.get("ocr_engine") == "gemini") and S.get("gemini_key")
+            if use:
+                try:
+                    text, zh = G.read_image({"title": self.title, "target": self.target}, crop)
+                    zh = P.finish(text, zh, self.target)
+                except G.GeminiQuota as e:
+                    P.switch_to_local(None, e)
+                    use = False
+            if not use:
+                text = C.ocr_local(crop)
+                if not text:
+                    raise RuntimeError("框起來的地方認不出文字，可以框大一點，或改用 Google Gemini。")
+                one = " ".join(text.split())
+                try:
+                    name = "Japanese" if re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", one) else "English"
+                    if self.target == "en" and name == "English":
+                        zh = text
+                    else:
+                        zh = textfx.laugh(one, self.target) or (
+                            self.translator and P._translate_one(self.translator, name, one, self.target))
+                        zh = P.finish(one, zh, self.target) if zh else ""
+                except Exception:  # noqa: BLE001  keep the recognized text even if translation fails
+                    traceback.print_exc()
+        finally:
+            crop.unlink(missing_ok=True)
+        when = max(0.01, self.times.get(frame) or 0) if self.archive else None
+        line = C.annotate({"text": text, "zh": zh, "shot": True, "pending": False, "at": time.time(), "when": when, "length": 4})
+        self._add(line)
+        return line
+
+
+def running():
+    return bool(_session and _session.state in ("starting", "live"))
+
+
+def switch(engine):
+    if not running():
+        raise RuntimeError("直播沒有在跟看中。")
+    _session.switch(engine)
+
+
+def shutdown():
+    """The program is closing: end the session and take its temporary files along."""
+    if _session:
+        _session.stop()
+        _session._forget_frames()
+
+
+def current():
+    """The session that is running now (screenshots and the player need one)."""
+    if not _session or _session.state != "live":
+        raise RuntimeError("直播沒有在跟看中。")
+    return _session
+
+
+def start(url, lang, target, engine=""):
+    global _session
+    with _lock:
+        if _session and _session.state in ("starting", "live"):
+            raise P.Busy("已經有一個直播在跟看中，請先停止。")
+        if not P._gpu.acquire(timeout=5):  # a session that was just stopped needs a moment to let go
+            raise P.Busy("正在處理影片，等它跑完（或刪除）才能看直播。")
+        if engine not in ("local", "gemini"):
+            engine = "gemini" if S.use_gemini() else "local"
+        elif engine == "gemini" and not S.get("gemini_key"):
+            engine = "local"
+        _session = Session(url, lang, target, engine)
+        threading.Thread(target=_session.run, daemon=True).start()
+
+
+def stop():
+    if _session and _session.state in ("starting", "live"):
+        print("[live] stop requested from the page", flush=True)
+        _session.stop()
+
+
+def status(at=None):
+    if not _session:
+        return {"state": "idle", "message": "", "title": "", "video": "", "lines": [], "now": time.time(),
+                "timed": False, "picture": False, "heights": [], "relay": {"token": "", "base": None}, "engine": "", "warning": "",
+                "archive": False, "duration": 0, "heard": []}
+    return _session.snapshot(at)
+
+
+def stop_relay():
+    if _session:
+        _session.stop_relay()

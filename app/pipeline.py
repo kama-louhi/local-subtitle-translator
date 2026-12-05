@@ -202,7 +202,10 @@ def list_jobs():
 
 
 def _queue_msg(j):
-    if j.get("status") == "queued":
+    live = sys.modules.get("live")
+    if j.get("status") == "queued" and live and live.running():
+        j["message"] = "正在跟看直播，停止直播後開始處理"
+    elif j.get("status") == "queued":
         n = queue_ahead(j["id"])
         if n:
             j["message"] = f"前面還有 {n} 部影片在處理"
@@ -247,43 +250,93 @@ def _convert(job, args, out):
             raise
     return p.returncode == 0
 
+HEIGHTS = (2160, 1440, 1080, 720, 480, 360)
+
+
+def _download(job, url, folder, height):
+    """Download the video at (at most) the asked height -> (file, what yt-dlp says about it)."""
+    set_stage(job, "download", 0, "下載影片中…")
+    import yt_dlp
+
+    last = [0.0]
+
+    def hook(s):
+        if s.get("status") == "downloading":
+            total = s.get("total_bytes") or s.get("total_bytes_estimate") or 0
+            if total and time.time() - last[0] > 0.4:
+                last[0] = time.time()
+                job["progress"] = _download_share(s.get("info_dict") or {}, s.get("downloaded_bytes", 0) / total)
+                save_job(job)
+
+    fit = f"[height<={height}]"
+    opts = {
+        # H.264 plays everywhere; above 1080p YouTube only offers other codecs, so take the picture size first there
+        "format": (f"bv*[vcodec^=avc1]{fit}+ba[ext=m4a]/bv*{fit}+ba/b" if height <= 1080 else f"bv*{fit}+ba/b"),
+        "merge_output_format": "mp4",
+        "outtmpl": str(folder / "media.%(ext)s"),
+        "ffmpeg_location": ffmpeg_dir(),
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "progress_hooks": [hook],
+    }
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(url, download=False)  # look first: downloading a live stream never ends
+        if info.get("is_live"):
+            raise RuntimeError("這是正在進行中的直播。請切到最上排的「直播」跟看，或等直播結束再新增。")
+        info = ydl.process_ie_result(info, download=True)
+    files = [f for f in folder.glob("media.*") if f.suffix not in (".part", ".ytdl")]
+    if not files:
+        raise RuntimeError("下載失敗，找不到影片檔。")
+    return files[0], info
+
+
+def _playable(job, media, folder):
+    """A file the built-in player can open: converted if the downloaded or given one is not."""
+    if media.suffix.lower() in BROWSER_EXT:
+        return media
+    set_stage(job, "remux", 0, "轉換成瀏覽器可播放的格式…")
+    out = folder / "media.mp4"
+    tail = ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
+    if not _convert(job, [str(media), "-map", "0:v:0?", "-map", "0:a:0?", "-c:v", "copy", *tail], out):
+        # video codec not mp4-friendly: re-encode
+        if not _convert(job, [str(media), "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", *tail], out):
+            raise RuntimeError("影片格式轉換失敗。")
+    return out
+
+
+def change_quality(job):
+    """Fetch the video again at job["requality"] and swap it in. The old file stays until the new one is ready."""
+    d = job_dir(job["id"])
+    folder = d / "quality"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    height = job["requality"]
+    try:
+        media, info = _download(job, job["source"].strip().strip('"'), folder, height)
+        media = _playable(job, media, folder)
+        new = d / f"media-{height}-{int(time.time())}{media.suffix}"
+        media.replace(new)
+        old = Path(job.get("media") or "")
+        job.update(media=str(new), height=height, real_height=info.get("height"), media_v=int(time.time()))
+        save_job(job)
+        if old.parent == d and old != new:
+            try:
+                old.unlink(missing_ok=True)
+            except OSError:  # still being played: it goes when the video is deleted
+                pass
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def acquire_media(job):
     src = job["source"].strip().strip('"')
     d = job_dir(job["id"])
     if re.match(r"^https?://", src):
-        set_stage(job, "download", 0, "下載影片中…")
-        import yt_dlp
-
-        last = [0.0]
-
-        def hook(s):
-            if s.get("status") == "downloading":
-                total = s.get("total_bytes") or s.get("total_bytes_estimate") or 0
-                if total and time.time() - last[0] > 0.4:
-                    last[0] = time.time()
-                    job["progress"] = _download_share(s.get("info_dict") or {}, s.get("downloaded_bytes", 0) / total)
-                    save_job(job)
-
-        opts = {
-            "format": "bv*[vcodec^=avc1][height<=1080]+ba[ext=m4a]/bv*[height<=1080]+ba/b",
-            "merge_output_format": "mp4",
-            "outtmpl": str(d / "media.%(ext)s"),
-            "ffmpeg_location": ffmpeg_dir(),
-            "noplaylist": True,
-            "quiet": True,
-            "no_warnings": True,
-            "progress_hooks": [hook],
-        }
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(src, download=True)
-        if info.get("is_live"):
-            raise RuntimeError("這是正在進行中的直播，請等直播結束、有存檔後再處理。")
+        media, info = _download(job, src, d, job.get("height") or 1080)
         job["title"] = info.get("title") or job["title"]
         job["is_music"] = "Music" in (info.get("categories") or [])
-        files = [f for f in d.glob("media.*") if f.suffix not in (".part", ".ytdl")]
-        if not files:
-            raise RuntimeError("下載失敗，找不到影片檔。")
-        media = files[0]
+        job["real_height"] = info.get("height")
     else:
         p = Path(src) if src else None
         uploaded = list(d.glob("upload.*"))
@@ -295,15 +348,7 @@ def acquire_media(job):
             job["title"] = p.stem
         media = p
 
-    if media.suffix.lower() not in BROWSER_EXT:
-        set_stage(job, "remux", 0, "轉換成瀏覽器可播放的格式…")
-        out = d / "media.mp4"
-        tail = ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
-        if not _convert(job, [str(media), "-map", "0:v:0?", "-map", "0:a:0?", "-c:v", "copy", *tail], out):
-            # video codec not mp4-friendly: re-encode
-            if not _convert(job, [str(media), "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", *tail], out):
-                raise RuntimeError("影片格式轉換失敗。")
-        media = out
+    media = _playable(job, media, d)
     job["media"] = str(media)
     save_job(job)
 
@@ -608,6 +653,8 @@ def transcribe(job):
 _kks = None
 _KANJI = re.compile(r"[一-鿿㐀-䶿々〆ヶ]")
 _JP = re.compile(r"[぀-ヿ一-鿿㐀-䶿々〆ヶー]")
+# pykakasi reads the 飯食 of ご飯食べる as one word, はんしょく: take 飯 out first
+_MEAL = re.compile(r"ご飯|(?<!御)飯(?=食べ)")
 
 
 def readings(text):
@@ -616,6 +663,12 @@ def readings(text):
     if _kks is None:
         import pykakasi
         _kks = pykakasi.kakasi()
+    meal = _MEAL.search(text)
+    if meal:
+        word = ("ご飯", "ごはん", "gohan") if meal.group() == "ご飯" else ("飯", "めし", "meshi")
+        before, after = text[:meal.start()], text[meal.end():]
+        return ((readings(before) if before else []) + [dict(zip("ohr", word), k=1)]
+                + (readings(after) if after else []))
     out = []
     for it in _kks.convert(text):
         o = it["orig"]
@@ -912,18 +965,23 @@ def redo_line(job, mode, engine, start, end, text):
     if not _gpu.acquire(blocking=False):
         raise Busy("正在處理其他影片，等它跑完再試。")
     try:
+        note = ""
         if engine == "gemini":
             import gemini
-            if mode == "asr":
-                text, zh = gemini.redo_audio(job, ffmpeg_exe(), job_dir(job["id"]), start, end)
-            else:
-                zh = gemini.redo_text(job, text)
-            return {"text": text, "zh": finish(text, zh, target_of(job))}
+            try:
+                if mode == "asr":
+                    text, zh = gemini.redo_audio(job, ffmpeg_exe(), job_dir(job["id"]), start, end)
+                else:
+                    zh = gemini.redo_text(job, text)
+                return {"text": text, "zh": finish(text, zh, target_of(job))}
+            except gemini.GeminiQuota as e:
+                switch_to_local(None, e)
+                note = SWITCHED
         if mode == "asr":
             text = _whisper_clip(job, start, end)
             if not text:
                 raise RuntimeError("這段聽不到可辨識的聲音，可以把時間範圍拉寬再試。")
-        return {"text": text, "zh": translate_text(job, text)}
+        return {"text": text, "zh": translate_text(job, text), **({"note": note} if note else {})}
     finally:
         _gpu.release()
 
@@ -1020,6 +1078,19 @@ def set_target(job, target):
         enqueue(job["id"])
 
 
+SWITCHED = "你的 Gemini 用量已經用完了，已自動改用本機完成。"
+
+
+def switch_to_local(job, error):
+    """Gemini has no quota left: carry on locally if the user allows it, otherwise let the error through."""
+    import settings
+    if not settings.get("auto_local"):
+        raise error
+    print("[gemini] quota used up, continuing locally", flush=True)
+    if job is not None:
+        job["notice"] = SWITCHED
+
+
 def _translate_missing(job):
     """The text-only half of processing, used after the translation language changed."""
     import settings
@@ -1027,11 +1098,22 @@ def _translate_missing(job):
     if any("zh" not in s for s in job.get("segments", [])):
         if settings.use_gemini() and not (target_of(job) == "en" and job.get("lang") == "en"):
             import gemini
-            gemini.translate_lines(job, save_job, set_stage, finish)
+            try:
+                gemini.translate_lines(job, save_job, set_stage, finish)
+            except gemini.GeminiQuota as e:
+                switch_to_local(job, e)
         if any("zh" not in s for s in job.get("segments", [])):
             translate(job)
     set_stage(job, "translate", 1.0, "翻譯畫面文字…")
-    shots.translate_missing(job, "gemini" if settings.use_gemini() else "local")
+    engine = "gemini" if settings.use_gemini() else "local"
+    try:
+        shots.translate_missing(job, engine)
+    except Exception as e:  # noqa: BLE001
+        import gemini
+        if not isinstance(e, gemini.GeminiQuota):
+            raise
+        switch_to_local(job, e)
+        shots.translate_missing(job, "local")
 
 
 def _run(job_id):
@@ -1040,6 +1122,19 @@ def _run(job_id):
         return
     try:
         job["status"] = "running"
+        if job.get("requality"):
+            try:
+                change_quality(job)
+            except Cancelled:
+                raise
+            except Exception as e:  # noqa: BLE001  the video still plays as it was
+                import traceback
+                traceback.print_exc()
+                job["notice"] = f"換畫質失敗，影片維持原本的畫質。（{type(e).__name__}）"
+            del job["requality"]
+            job["status"] = "done"
+            set_stage(job, "done", 1.0, "完成")
+            return
         if job.get("retarget"):
             _translate_missing(job)
             del job["retarget"]
@@ -1054,7 +1149,11 @@ def _run(job_id):
             import settings
             if settings.use_gemini():
                 import gemini
-                missing = gemini.refine(job, ffmpeg_exe(), job_dir(job["id"]), save_job, set_stage, finish, readings)
+                try:
+                    missing = gemini.refine(job, ffmpeg_exe(), job_dir(job["id"]), save_job, set_stage, finish, readings)
+                except gemini.GeminiQuota as e:
+                    switch_to_local(job, e)
+                    missing = True
                 if missing:  # lines Gemini skipped -> local model fills them in
                     translate(job)
             else:
@@ -1076,8 +1175,13 @@ def _worker():
             job_id = _queue.pop(0)
             _current[0] = job_id
         try:
-            with _gpu:
-                _run(job_id)
+            while job_id not in _cancelled:  # whoever holds the graphics card may keep it for hours (a live stream)
+                if _gpu.acquire(timeout=0.5):
+                    try:
+                        _run(job_id)
+                    finally:
+                        _gpu.release()
+                    break
         except Cancelled:
             print("[delete] stopped processing", job_id)
         except Exception:  # noqa: BLE001  one broken video must not stop the queue

@@ -11,7 +11,9 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+import floating
 import gemini as G
+import live as L
 import pipeline as P
 import settings as S
 import shots as C
@@ -63,7 +65,7 @@ def jobs():
 
 @app.post("/api/jobs")
 async def create_job(source: str = Form(""), lang: str = Form("auto"), use_subs: str = Form("1"), target: str = Form("zh"),
-                     sound: str = Form("auto"),
+                     sound: str = Form("auto"), height: int = Form(1080),
                      file: UploadFile | None = File(None)):
     if not source.strip() and not file:
         raise HTTPException(400, "請輸入網址、檔案路徑，或選擇檔案")
@@ -80,6 +82,7 @@ async def create_job(source: str = Form(""), lang: str = Form("auto"), use_subs:
     job = {"id": job_id, "source": source, "title": title or source, "lang_pref": lang, "use_subs": use_subs != "0",
            "target": "en" if target == "en" else "zh",
            "sound": sound if sound in ("auto", "speech", "music") else "auto",
+           "height": height if height in P.HEIGHTS else 1080,
            "status": "queued", "stage": "queued", "progress": 0, "message": "排隊中…",
            "created": time.time(), "segments": []}
     P.save_job(job)
@@ -113,6 +116,25 @@ def retry(job_id: str):
 def _public_settings():
     return {**S.public(), "data_dir": str(P.DATA), "default_data_dir": str(storage.DEFAULT_DATA),
             "data_warning": P.DATA_WARNING}
+
+
+@app.post("/api/jobs/{job_id}/quality")
+def set_quality(job_id: str, height: int = Form(...)):
+    """Download the picture of a finished video again at another quality; subtitles stay as they are."""
+    job = P.load_job(job_id)
+    if not job:
+        raise HTTPException(404)
+    if height not in P.HEIGHTS:
+        raise HTTPException(400, "格式錯誤")
+    if job["status"] != "done":
+        raise HTTPException(409, "影片處理完成後才能換畫質。")
+    if not job["source"].strip().strip('"').startswith(("http://", "https://")):
+        raise HTTPException(400, "只有網址新增的影片可以換畫質。")
+    job.update(requality=height, status="queued", stage="queued", progress=0, message="排隊中…")
+    job.pop("notice", None)
+    P.save_job(job)
+    P.enqueue(job_id)
+    return {"ok": True}
 
 
 @app.post("/api/jobs/{job_id}/target")
@@ -164,7 +186,17 @@ def post_storage(data_dir: str = Form(""), model_dir: str = Form(""), move: str 
 
 
 @app.post("/api/settings")
-def post_settings(engine: str = Form(None), gemini_key: str = Form(None), ocr_engine: str = Form(None)):
+def post_settings(engine: str = Form(None), gemini_key: str = Form(None), ocr_engine: str = Form(None),
+                  auto_local: str = Form(None), keys: str = Form(None)):
+    if keys is not None:
+        try:
+            S.update(keys=S.clean_keys(json.loads(keys[:4000])))
+        except (ValueError, AttributeError):
+            raise HTTPException(400, "格式錯誤")
+        if floating.host:
+            floating.host.rekey()
+    if auto_local in ("0", "1"):
+        S.update(auto_local=auto_local == "1")
     if ocr_engine in ("local", "gemini"):
         S.update(ocr_engine=ocr_engine)
     if gemini_key is not None:
@@ -404,4 +436,77 @@ def media(job_id: str, request: Request):
     return StreamingResponse(body(), status_code=status, headers=headers, media_type=ctype)
 
 
+# ---------------------------------------------------------------- live streams (separate from the library)
+@app.get("/api/live")
+def live_status(at: float = -1):
+    return L.status(at if at >= 0 else None)  # at: where the viewer of an archive is
+
+
+@app.post("/api/live/start")
+def live_start(url: str = Form(...), lang: str = Form("auto"), target: str = Form("zh"), engine: str = Form("")):
+    url = url.strip()
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(400, "請貼上直播網址。")
+    try:
+        L.start(url, lang if lang in ("ja", "en") else "auto", "en" if target == "en" else "zh", engine)
+    except P.Busy as e:
+        raise HTTPException(409, str(e))
+    return {"ok": True}
+
+
+@app.post("/api/live/engine")
+def live_engine(engine: str = Form(...)):
+    try:
+        L.switch("gemini" if engine == "gemini" else "local")
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.post("/api/live/stop")
+def live_stop():
+    L.stop()
+    return {"ok": True}
+
+
+def _live(work):
+    try:
+        return work(L.current())
+    except RuntimeError as e:  # includes Gemini errors, which are written for the user
+        raise HTTPException(400, str(e))
+    except Exception as e:  # noqa: BLE001  network trouble: say so instead of a bare 500
+        raise HTTPException(502, f"直播畫面讀取失敗（{type(e).__name__}），請再試一次。")
+
+
+@app.get("/api/live/video")
+def live_video(token: str, sync: int = 1, height: int = 0):
+    return StreamingResponse(_live(lambda s: s.play(token, bool(sync), height)), media_type="video/mp4",
+                             headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/live/video/stop")
+def live_video_stop():
+    L.stop_relay()
+    return {"ok": True}
+
+
+@app.post("/api/live/frame")
+def live_frame(t: float = Form(0), height: int = Form(0)):
+    return {"id": _live(lambda s: s.grab(t or None, height))}
+
+
+@app.get("/api/live/frame/{frame}")
+def live_frame_image(frame: str):
+    png = _live(lambda s: s.frames.get(frame))
+    if not png or not png.exists():
+        raise HTTPException(404, "這張畫面已經過期，請重新擷取。")
+    return FileResponse(png, media_type="image/png")
+
+
+@app.post("/api/live/shot")
+def live_shot(frame: str = Form(...), x: float = Form(...), y: float = Form(...), w: float = Form(...), h: float = Form(...)):
+    return _live(lambda s: s.read_box(frame, (x, y, w, h)))
+
+
+app.include_router(floating.router)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

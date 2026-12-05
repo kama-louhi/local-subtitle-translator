@@ -3,7 +3,7 @@
 const dlgHelp = $("#dlgHelp"), stage = $("#demo");
 
 const line = (id, time, ja, zh, icon = "✎") => `<div class="m-line" id="${id}"><b>${time}</b><span>${ja}<i>${zh}</i></span><em class="m-pen">${icon}</em></div>`;
-const bar = `<div class="m-bar"><u id="mBack">⟲5</u><u id="mPlay">▶</u><u id="mFwd">5⟳</u><s></s><u id="mSkip" class="pill2">⏱</u><u id="mSpeed" class="pill2">1×</u><u id="mSingle" class="pill2">只播該句</u>
+const bar = `<div class="m-bar"><u id="mBack">⟲5</u><u id="mPlay">▶</u><u id="mFwd">5⟳</u><s></s><u id="mSkip" class="pill2">⏱</u><u id="mSpeed" class="pill2">1×</u><u id="mQual" class="pill2">1080p</u><u id="mSingle" class="pill2">只播該句</u>
   <div class="m-menu" id="mMenu"><u>4×</u><u id="m2x">2×</u><u>1×</u><u>0.5×</u><u>0.25×</u></div></div>`;
 const video = `<div class="m-video"><div class="m-cap" id="mText">ねこがいた！</div><div class="m-box" id="mBox"></div>
   <u class="m-capbtn" id="mCapBtn">⛶ 擷取畫面文字</u></div>`;
@@ -29,12 +29,13 @@ const TOPICS = [
     ] },
   { name: "播放控制", html: screen(speech),
     steps: [
-      { at: "#mPlay", say: "播放／暫停（空白鍵，或直接點影片）。", run: text("#mPlay", "❚❚") },
-      { at: "#mFwd", say: "快進、回放（鍵盤 → ←）。", run: () => {} },
+      { at: "#mPlay", say: "播放／暫停（預設空白鍵，或直接點影片）。", run: text("#mPlay", "❚❚") },
+      { at: "#mFwd", say: "快進、回放（預設鍵盤 → ←）。", run: () => {} },
       { at: "#mSkip", say: "按碼錶圖示選秒數：1、2、5、10 秒。", run: all(on("#mSkip"), text("#mBack", "⟲10"), text("#mFwd", "10⟳")) },
       { at: "#mSpeed", say: "按倍速鈕，清單往上拉出。", run: on("#mMenu") },
-      { at: "#m2x", say: "可選 0.25～4 倍（S 鍵切換 1× / 2×）。", run: all(off("#mMenu"), text("#mSpeed", "2×"), on("#mSpeed")) },
+      { at: "#m2x", say: "可選 0.25～4 倍（預設 S 鍵切換 1× / 2×）。", run: all(off("#mMenu"), text("#mSpeed", "2×"), on("#mSpeed")) },
       { at: "#mSingle", say: "「只播該句」亮著時，點字幕只播那一句；關掉就繼續往下播。", run: on("#mSingle") },
+      { at: "#mQual", say: "網址影片處理完後，可用畫質鈕換畫質，字幕會保留。", run: all(on("#mQual"), text("#mQual", "720p")) },
     ] },
   { name: "字幕與翻譯", html: screen(speech),
     steps: [
@@ -71,12 +72,33 @@ const TOPICS = [
       { at: "#mWay1", say: "選一種方法：直接點句子，或指定時間範圍。", run: all(off("#pRep"), off("#mShots"), off("#tShot"), on("#tSpeech"), off("#mList", "hide"), on("#mList", "choosing")) },
       { at: "#l2 span", say: "點要換掉的那一句，確認後就取代（時間不變）。", run: all(off("#mList", "choosing"), text("#l2 span", "ねこがいた！"), on("#l2", "active")) },
     ] },
+  { name: "直播",
+    html: screen(speech) + pop("pLive", "直播", `<div class="m-input" id="mLiveUrl">直播網址</div><div><u class="pill2" id="mEng">本機 / Gemini</u> <u id="mLiveGo" class="m-btn">開始</u></div><div><u class="pill2" id="mSync">即時畫面 / 同步畫面</u></div>`),
+    steps: [
+      { at: "#l1 span", say: "最上排切到「直播」，貼上直播或直播存檔的網址。", before: on("#pLive"), run: text("#mLiveUrl", "https://youtu.be/xxxxxxxx") },
+      { at: "#mLiveGo", say: "選本機或 Gemini，按「開始」；進行中也能換。", run: on("#mEng") },
+      { at: "#mSync", say: "「即時畫面」最新但字幕晚幾秒；「同步畫面」晚約 20 秒，字幕跟講話同時出現。", run: on("#mSync") },
+      { at: "#mPlay", say: "最下面的列：播放、即時／同步、畫質、音量、懸浮字幕、全螢幕（放大後這排仍在）。切到「影片」時直播照樣播放。", before: off("#pLive"), run: () => {} },
+      { at: "#mPlay", say: "直播存檔（YouTube）不用先下載：直接播放，字幕邊看邊產生。可拖時間軸，點字幕跳過去。", run: () => {} },
+      { at: "#l2 span", say: "右鍵看單句翻譯，「翻譯」一次全開。也能擷取畫面文字。", right: true, run: on("#l2", "zh") },
+    ] },
+  { name: "懸浮字幕", html: screen(speech) + pop("pFloat", "懸浮字幕", `<div class="m-input" id="mFloat">今日はいい天気</div><u class="pill2" id="mThrough">Ctrl+Alt+S 穿透</u>`),
+    steps: [
+      { at: "#mPlay", say: "按「懸浮字幕」圖示：主視窗縮小，只留置頂的字幕框。", run: on("#pFloat") },
+      { at: "#mFloat", drag: true, say: "拖框的中間移動位置，拖邊框或角落調整大小。", run: () => {} },
+      { at: "#mFloat", say: "按右鍵看翻譯；滑鼠移到框上會出現播放、翻譯和關閉按鈕。", right: true, run: text("#mFloat", "今天天氣真好") },
+      { at: "#mThrough", say: "按 Ctrl+Alt+S 變成穿透字幕：只看得到字，滑鼠會穿過去。再按一次叫回框。", run: on("#mThrough") },
+      { at: "#mThrough", say: "Ctrl+Alt+T 開關翻譯，Ctrl+Alt+X 關閉。快捷鍵可以在「設定」改。", run: () => {} },
+      { at: "#mFloat", say: "在直播開的懸浮字幕，切到「影片」也會繼續。全螢幕時的字幕也能拖曳。", run: () => {} },
+    ] },
   { name: "片庫與設定",
     html: screen(speech) + pop("pLib", "片庫", `<div class="m-input" id="mItem">旅行の動画…　完成　🗑</div>`) + pop("pSet", "設定（齒輪）", `<div class="m-input">辨識＋翻譯引擎：本機 / Gemini</div><div class="m-input">畫面文字擷取：本機 / Gemini</div><div class="m-input">Gemini API key：••••••</div><div class="m-input">影片／模型存放資料夾：瀏覽…</div>`),
     steps: [
       { at: "#mLib", say: "片庫圖示列出處理過的影片，點一下切換，✕ 刪除。", run: on("#pLib") },
       { at: "#mItem", say: "播放位置會記住，下次打開接著看。", run: off("#pLib") },
       { at: "#mGear", say: "右上齒輪是「設定」：選引擎、畫面辨識方式、貼 Gemini API key、指定存放資料夾。", run: on("#pSet") },
+      { at: "#mGear", say: "Gemini 用量用完時會提示，預設自動改用本機接著做（設定裡可關）。", run: () => {} },
+      { at: "#mGear", say: "「設定」的「快捷鍵」可以自訂播放和懸浮字幕的按鍵。", run: () => {} },
     ] },
 ];
 
@@ -141,7 +163,9 @@ TOPICS.forEach((t, i) => {
   $("#helpNav").appendChild(b);
 });
 function setPaused(p) { paused = p; $("#helpPause").textContent = p ? "▶ 繼續" : "❚❚ 暫停"; }
-$("#btnHelp").onclick = () => { $("#video").pause(); dlgHelp.showModal(); setPaused(false); play(topic); };
+function open() { $("#video").pause(); dlgHelp.showModal(); setPaused(false); play(topic); }
+$("#btnHelp").onclick = open;
+window.openHelp = (name) => { topic = Math.max(0, TOPICS.findIndex((t) => t.name === name)); open(); };
 $("#helpPause").onclick = () => setPaused(!paused);
 $("#helpNext").onclick = () => { setPaused(false); play((topic + 1) % TOPICS.length); };
 $("#helpClose").onclick = () => dlgHelp.close();

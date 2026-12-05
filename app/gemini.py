@@ -38,6 +38,10 @@ class GeminiError(RuntimeError):
     pass
 
 
+class GeminiQuota(GeminiError):
+    """The key has no quota left (every model that could be used said so)."""
+
+
 def _goal(job):
     """Wording for the translation language. The answer field is called zh whatever the language."""
     if job.get("target") == "en":
@@ -132,9 +136,15 @@ def _call(key, model, parts, tries=5, timeout=420):
             _set_thinking(model)
             print("Gemini busy, switching to", model, flush=True)
             continue
+        if r.status_code == 429:
+            _exhausted[model] = time.time()
+            if "PerDay" in r.text:  # waiting a few seconds cannot help
+                raise GeminiQuota("你的 Gemini 用量已經用完了（今天的免費額度用完，明天重置）。之後按「重試」可以接著做。")
+            if attempt == tries - 1:
+                raise GeminiQuota("你的 Gemini 用量已經用完了（達到上限，也可能只是每分鐘的限制）。稍等幾分鐘再按「重試」可以接著做。")
         if r.status_code == 429 or r.status_code >= 500:
             if attempt == tries - 1:
-                raise GeminiError("Gemini 額度用完或伺服器忙碌（429）。免費額度每分鐘/每天有上限，稍後按「重試」即可接續。")
+                raise GeminiError("Gemini 伺服器忙碌，稍後按「重試」即可接續。")
             time.sleep(wait)
             wait = min(wait * 2, 90)
             continue
@@ -353,6 +363,21 @@ def translate_lines(job, save, set_stage, finish):
             if got.get(s["id"]):
                 s["zh"] = finish(s["text"], got[s["id"]], target)
         save(job)
+
+
+def live_lines(job, wav, drafts):
+    """Listen to the last few lines of a live stream -> {id: (src, zh)}. drafts: [{id, start, end, draft}]."""
+    key = S.get("gemini_key")
+    lang = {"ja": "Japanese", "en": "English"}.get(job.get("lang"), "the original language")
+    prompt = (f"Live stream title: {job.get('title')!r}. The audio holds short {lang} sentences from the stream, one after "
+              "another. The draft lines come from automatic speech recognition; start/end are seconds in this audio. For "
+              f"every draft line return exactly one item with the same id: src = what is really said there, in {lang} "
+              "(fix mis-heard words; speech in another language stays in that language), zh = "
+              f"{_goal(job)}, keeping laughter. Do not merge, split or add lines.\n" + json.dumps(drafts, ensure_ascii=False))
+    parts = [{"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(wav).decode()}}, {"text": prompt}]
+    res = _call(key, pick_model(key), parts, tries=3, timeout=20)
+    return {r.get("id"): (r["src"].strip(), (r.get("zh") or "").strip())
+            for r in res if isinstance(r, dict) and (r.get("src") or "").strip()}
 
 
 def read_image(job, png):

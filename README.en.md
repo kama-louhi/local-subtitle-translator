@@ -10,6 +10,8 @@ Paste a YouTube URL or pick a video file. The app transcribes **Japanese / Engli
 - Runs on your own computer, or optionally uses Google Gemini
 - Kana / romaji readings, click a line to jump, single-line playback, playback speed
 - Capture and translate text shown in the picture
+- Subtitles for live streams, with an optional picture held back to match them
+- Floating subtitles: draggable in full screen, or alone in an always-on-top frame that can turn see-through
 - Edit or delete subtitles
 - Chinese / English interface, animated user guide
 
@@ -39,7 +41,7 @@ Create an API key in [Google AI Studio](https://aistudio.google.com/apikey) and 
 ## Good to know
 - With Gemini, the video's audio, subtitle text and captured areas are sent to Google
 - The API key is stored in the `data` folder. **Do not share that folder**
-- Japanese and English videos only; live streams must have ended and have an archive
+- Japanese and English only. Follow running streams in Live mode; to keep one in the library, add it after it ends
 - For personal study only. Follow each platform's terms of service and copyright law
 
 ## Troubleshooting

@@ -1,5 +1,33 @@
 # 版本紀錄 / Changelog
 
+## 1.1.0（2026-12-05）
+- 新增「直播」模式（最上排切換）：邊看直播邊出現辨識與翻譯字幕
+  *New Live mode (top bar): subtitles and translation while watching a stream*
+- 直播可選本機或 Gemini（進行中也能切換）、即時畫面或同步畫面、畫質；可調音量、擷取畫面文字；翻譯預設收起
+  *Live: local or Gemini (switchable while following), live or synced picture, quality; volume, text capture; translations hidden by default*
+- 直播選 Gemini 時先顯示本機翻譯，Gemini 回覆後換成修正版；請求間隔拉長以節省額度
+  *Live with Gemini shows the local translation first and replaces it when Gemini answers; fewer requests to save quota*
+- 全螢幕時字幕浮在畫面上可拖動；另可只留置頂字幕框（拉邊框調大小，快捷鍵切成穿透字幕）
+  *Full screen shows a draggable subtitle box; or keep only subtitles on top (see-through overlay or small window)*
+- 直播畫面下方改為全寬控制列，並加上操作手冊與設定按鈕；切到影片時直播繼續播放
+- 快捷鍵可在設定自訂
+- 直播畫面可直接看 YouTube 直播存檔（剛結束的直播也行）：不用先下載，字幕邊看邊產生
+  *Stream archives, including streams that have only just ended, play on the Live screen without downloading first*
+- 影片可選畫質，之後也能換
+  *Choose a video's picture quality, and change it later*
+- Gemini 用量用完會提示，並可自動改用本機
+  *A notice when the Gemini quota runs out, with optional automatic switch to local*
+- 切換按鈕加上滑動動畫
+  *Sliding animation on switches*
+- 在影片模式貼直播網址會馬上提示，不再下載到直播結束
+  *A live address in video mode is rejected at once instead of downloading until the stream ends*
+- 跟看直播時排隊的影片會說明原因，也可以直接刪除
+  *Videos queued while a stream is being followed say why they are waiting, and can be deleted*
+- 修正「ご飯食べる」的假名標成「はんしょく」
+  *Fixed the reading of ご飯食べる*
+- 修正連續儲存設定時可能互相覆蓋
+  *Fixed settings saved at the same moment overwriting each other*
+
 ## 1.0.6（2026-12-05）
 - 修正小視窗時右上角按鈕被擠扁、底部全螢幕按鈕被切掉
   *Fixed squashed switches and a cut-off full-screen button in small windows*

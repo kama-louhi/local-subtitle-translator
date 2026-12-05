@@ -71,7 +71,7 @@ function renderAll() {
   state.active = -1;
   updateRubySwitch();
   if (!state.segs.length) {
-    lyrics.innerHTML = `<div class="hint">${state.job ? "辨識中，字幕會陸續出現…" : "點字幕跳轉 · 右鍵看翻譯"}</div>`;
+    lyrics.innerHTML = `<div class="hint">${state.job ? "辨識中，字幕會陸續出現…" : ""}</div>`;
     return;
   }
   appendNew();
@@ -220,8 +220,8 @@ const skipBox = $("#skipBox");
 function showSkip() {
   document.querySelectorAll(".skipNum").forEach((el) => (el.textContent = skipSec));
   $("#skipMenu").querySelectorAll("button").forEach((b) => b.classList.toggle("on", +b.dataset.sec === skipSec));
-  $("#btnBack").title = tr(`回放 ${skipSec} 秒 (←)`);
-  $("#btnFwd").title = tr(`快進 ${skipSec} 秒 (→)`);
+  $("#btnBack").title = tr(`回放 ${skipSec} 秒`);
+  $("#btnFwd").title = tr(`快進 ${skipSec} 秒`);
 }
 $("#btnSkipSet").onclick = () => skipBox.classList.toggle("open");
 $("#skipMenu").addEventListener("click", (e) => {
@@ -286,7 +286,7 @@ video.onvolumechange = () => {
 if (localStorage.volume !== undefined) video.volume = Math.min(1, Math.max(0, +localStorage.volume || 0));
 video.muted = localStorage.muted === "1";
 $("#btnFull").onclick = () => {
-  if (document.fullscreenElement) document.exitFullscreen(); else $("#videoWrap").requestFullscreen();
+  if (document.fullscreenElement) document.exitFullscreen(); else $("#app").requestFullscreen();  // the picture with the bar underneath
 };
 
 // seek bar
@@ -316,13 +316,14 @@ seek.addEventListener("pointerdown", (e) => {
 
 // keyboard
 document.addEventListener("keydown", (e) => {
+  if (document.body.classList.contains("live-mode")) return;  // the hidden video must not start playing
   if (e.target.matches("input, select, textarea") || document.querySelector("dialog[open]")) return;
-  if (e.code === "Space") { e.preventDefault(); playPause(); }
-  else if (e.code === "ArrowLeft") { e.preventDefault(); skip(-1); }
-  else if (e.code === "ArrowRight") { e.preventDefault(); skip(1); }
-  else if (e.code === "KeyS") toggle2x();
-  else if (e.code === "KeyM") video.muted = !video.muted;
-  else if (e.code === "KeyF") $("#btnFull").click();
+  if (isKey(e, "play")) { e.preventDefault(); playPause(); }
+  else if (isKey(e, "back")) { e.preventDefault(); skip(-1); }
+  else if (isKey(e, "forward")) { e.preventDefault(); skip(1); }
+  else if (isKey(e, "speed")) toggle2x();
+  else if (isKey(e, "mute")) video.muted = !video.muted;
+  else if (isKey(e, "full")) { e.preventDefault(); $("#btnFull").click(); }
 });
 
 // remember playback position per video
@@ -361,7 +362,38 @@ const STAGE = { queued: "排隊中", subs: "字幕", download: "下載中", remu
 // towards the "ceiling" so long silent steps (model loading, a Gemini request) don't look frozen.
 const bar = { job: null, shown: 0, target: 0, ceiling: 0, label: "" };
 
+// ------------------------------------------------------------ notices
+let toastTimer = 0, toldQuota = "";
+function toast(message) {
+  const el = $("#toast");
+  el.textContent = tr(message);
+  (document.querySelector("dialog[open]") || document.body).appendChild(el);  // an open dialog covers the rest of the page
+  el.hidden = false;
+  el.classList.remove("in");
+  void el.offsetWidth;  // restart the animation
+  el.classList.add("in");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.hidden = true), 10000);
+}
+$("#toast").onclick = () => ($("#toast").hidden = true);
+const outOfQuota = (message) => typeof message === "string" && message.includes("Gemini 用量已經用完");
+const plainFetch = window.fetch.bind(window);
+window.fetch = async (...args) => {  // whichever button ran out of Gemini quota, say so where it can't be missed
+  const r = await plainFetch(...args);
+  if (!r.ok) r.clone().json().then((j) => outOfQuota(j.detail) && toast(j.detail)).catch(() => {});
+  else if (args[1]?.method === "POST") r.clone().json().then((j) => outOfQuota(j.note) && toast(j.note)).catch(() => {});
+  return r;
+};
+
 function showStatus(job) {
+  if (job.notice && localStorage["notice_" + job.id] !== job.notice) {  // said once per video
+    localStorage["notice_" + job.id] = job.notice;
+    toast(job.notice);
+  }
+  if (job.status === "error" && outOfQuota(job.message) && toldQuota !== job.id + job.message) {
+    toldQuota = job.id + job.message;
+    toast(job.message.replace(/^錯誤：/, ""));
+  }
   const st = $("#status"), txt = $("#statusText");
   if (job.status === "done") { st.hidden = true; bar.job = null; return; }
   st.hidden = false;
@@ -433,6 +465,29 @@ document.querySelectorAll("#trLang button").forEach((b) => (b.onclick = async ()
   applyJob(job, false);
 }));
 
+// picture quality of a video that came from a web address
+const qualBox = $("#qualBox");
+function showQuality(job) {
+  qualBox.hidden = !(job && /^https?:/.test(job.source.replace(/^"/, "")) && job.has_media);
+  if (qualBox.hidden) return;
+  const asked = job.requality || job.height || 1080;
+  $("#btnQual").textContent = job.requality ? `換成 ${job.requality}p…` : `${job.real_height || asked}p`;
+  $("#btnQual").disabled = job.status !== "done";
+  qualBox.querySelectorAll("[data-h]").forEach((b) => b.classList.toggle("on", +b.dataset.h === asked));
+}
+$("#btnQual").onclick = () => qualBox.classList.toggle("open");
+$("#qualMenu").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-h]");
+  if (!b) return;
+  qualBox.classList.remove("open");
+  const id = state.job.id, fd = new FormData();
+  fd.append("height", b.dataset.h);
+  const r = await fetch(`/api/jobs/${id}/quality`, { method: "POST", body: fd });
+  if (!r.ok) { alert(tr((await r.json().catch(() => ({}))).detail || "切換失敗")); return; }
+  if (state.job.id === id) { clearTimeout(state.pollTimer); delete localStorage["notice_" + id]; poll(); }
+});
+document.addEventListener("pointerdown", (e) => { if (!qualBox.contains(e.target)) qualBox.classList.remove("open"); });
+
 function applyJob(job, first) {
   if (!first) {
     const newSegs = job.segments || [];
@@ -454,12 +509,15 @@ function applyJob(job, first) {
   state.job = job;
   showTarget(job);
   if (job.title) $("#title").textContent = (job.subs ? "［原生字幕］" : job.cc_rejected ? "［CC 太亂，改用辨識］" : "") + job.title;
-  if (job.has_media && !video.src) {
-    video.src = `/api/jobs/${job.id}/media`;
+  const src = `/api/jobs/${job.id}/media${job.media_v ? `?v=${job.media_v}` : ""}`;
+  if (job.has_media && video.getAttribute("src") !== src) {
+    const swapped = !!video.getAttribute("src") && !first;  // the same video in another quality: carry on where it was
+    const pos = swapped ? video.currentTime : +localStorage["pos_" + job.id] || 0, playing = swapped && !video.paused;
+    video.src = src;
     $("#videoEmpty").hidden = true;
-    const pos = +localStorage["pos_" + job.id] || 0;
-    video.addEventListener("loadedmetadata", () => { if (pos) video.currentTime = pos; }, { once: true });
+    video.addEventListener("loadedmetadata", () => { if (pos) video.currentTime = pos; if (playing) video.play(); }, { once: true });
   }
+  showQuality(job);
   showStatus(job);
   if (job.status !== "done" && job.status !== "error") {
     state.pollTimer = setTimeout(poll, 800);
@@ -740,6 +798,9 @@ async function refreshSettings() {
   $("#dirState").hidden = !s.data_warning;
   $("#dirBox").open = !!s.data_warning;
   $("#keyState").textContent = s.has_key ? `已設定 ${s.key_hint}（留空 = 不變更）` : "尚未設定";
+  $("#inAutoLocal").checked = s.auto_local;
+  keys.fill(s.keys);
+  $("#keyBox").open = false;
   return s;
 }
 $("#btnSet").onclick = async () => { await refreshSettings(); dlgSet.showModal(); };
@@ -748,6 +809,8 @@ $("#formSet").addEventListener("submit", async (e) => {
   const fd = new FormData();
   fd.append("engine", $("#inEngine").value);
   fd.append("ocr_engine", $("#inOcr").value);
+  fd.append("auto_local", $("#inAutoLocal").checked ? "1" : "0");
+  fd.append("keys", keys.value());
   const key = $("#inKey").value.trim();
   if (key) fd.append("gemini_key", key);
   $("#btnSaveSet").disabled = true;
@@ -756,6 +819,7 @@ $("#formSet").addEventListener("submit", async (e) => {
     const r = await fetch("/api/settings", { method: "POST", body: fd });
     const j = await r.json();
     if (!r.ok) throw new Error(j.detail || r.statusText);
+    keys.fill(j.keys);
     if (j.model) alert(`Key 可以用！模型：${j.model}`);
     if (await saveFolders()) dlgSet.close();
   } catch (err) {
@@ -787,6 +851,7 @@ $("#btnNew").onclick = async () => {
   $("#inSource").value = ""; $("#inFile").value = "";
   $("#inTarget").value = localStorage.target || UI_LANG;
   $("#inSubs").checked = localStorage.useSubs !== "0";
+  $("#inHeight").value = localStorage.height || "1080";
   dlgNew.showModal(); $("#inSource").focus();
   try {
     const s = await (await fetch("/api/settings")).json();
@@ -802,6 +867,8 @@ $("#formNew").addEventListener("submit", async (e) => {
   fd.append("lang", $("#inLang").value);
   fd.append("use_subs", $("#inSubs").checked ? "1" : "0");
   fd.append("target", $("#inTarget").value);
+  fd.append("height", $("#inHeight").value);
+  localStorage.height = $("#inHeight").value;
   fd.append("sound", $("#inSound").value);
   localStorage.target = $("#inTarget").value;
   localStorage.useSubs = $("#inSubs").checked ? "1" : "0";
@@ -861,3 +928,19 @@ setAllZh(state.allZh);
 document.querySelectorAll("#rubyMode button").forEach((b) => b.classList.toggle("on", b.dataset.v === state.ruby));
 requestAnimationFrame(tick);
 if (localStorage.lastJob) setTimeout(() => openJob(localStorage.lastJob).catch(() => localStorage.removeItem("lastJob")));
+
+// ------------------------------------------------------------ switches: a white pill that slides to the choice
+document.querySelectorAll(".seg").forEach((seg) => {
+  const place = () => {
+    const on = seg.querySelector("button.on");
+    const width = on ? on.offsetWidth : 0;
+    seg.style.setProperty("--x", (on ? on.offsetLeft : 0) + "px");
+    seg.style.setProperty("--w", width + "px");
+    if (width && !seg.classList.contains("ready")) requestAnimationFrame(() => seg.classList.add("ready"));  // no slide on first show
+    if (!width) seg.classList.remove("ready");
+  };
+  new MutationObserver((changes) => { if (changes.some((c) => c.target !== seg)) place(); })
+    .observe(seg, { subtree: true, attributes: true, attributeFilter: ["class"] });
+  const sizes = new ResizeObserver(place);
+  [seg, ...seg.querySelectorAll("button")].forEach((el) => sizes.observe(el));
+});

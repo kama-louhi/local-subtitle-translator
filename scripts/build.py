@@ -14,7 +14,7 @@ for pkg in ("faster_whisper", "ctranslate2", "pykakasi", "opencc", "yt_dlp", "im
     args += ["--collect-all", pkg]
 for pkg in ("uvicorn",):
     args += ["--collect-submodules", pkg]
-for mod in ("app", "multipart", "gemini", "settings", "shots", "storage", "progress", "cv2"):
+for mod in ("app", "multipart", "gemini", "settings", "shots", "storage", "progress", "live", "floating", "overlay", "cv2"):
     args += ["--hidden-import", mod]
 # CUDA runtime from the nvidia-* wheels (Whisper on the GPU)
 for sp in site.getsitepackages():

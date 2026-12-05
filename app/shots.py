@@ -81,10 +81,15 @@ def read(job, t, box, engine):
     """-> (text, zh, note). note explains why zh is missing, if it is."""
     png = _crop(job, t, box)
     try:
+        switched = ""
         if engine == "gemini":
             import gemini
-            text, zh = gemini.read_image(job, png)
-            return text, P.finish(text, zh, P.target_of(job)), ""
+            try:
+                text, zh = gemini.read_image(job, png)
+                return text, P.finish(text, zh, P.target_of(job)), ""
+            except gemini.GeminiQuota as e:
+                P.switch_to_local(None, e)
+                switched = P.SWITCHED
         text = ocr_local(png)
     finally:
         png.unlink(missing_ok=True)
@@ -94,7 +99,7 @@ def read(job, t, box, engine):
         zh, note = translate(job, text, "local"), ""
     except Exception as e:  # noqa: BLE001  keep the recognized text even if translation can't run now
         zh, note = "", f"文字已擷取，但翻譯沒完成：{e}"
-    return text, zh, note
+    return text, zh, note or switched
 
 
 def swap_language(job_id, old, target):
