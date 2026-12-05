@@ -1,5 +1,5 @@
-// Subtitles that float: over the enlarged picture (a box that can be dragged around), and in a small
-// always-on-top window of their own so that other work can be done while listening.
+// Subtitles away from the list: on the enlarged picture, and floating in a small always-on-top window of their
+// own so that other work can be done while listening.
 (() => {
   const $ = (s) => document.querySelector(s);
   const inLive = () => document.body.classList.contains("live-mode");
@@ -25,24 +25,20 @@
     el.innerHTML = line ? `<div class="orig">${line.html}</div><div class="zh">${esc(line.zh)}</div>` : '<div class="orig">…</div>';
   }
 
-  // ------------------------------------------------------------ over the enlarged picture
+  // ------------------------------------------------------------ on the enlarged picture
+  // Fixed at the bottom of the picture. Floating is for the window of its own: while that is open it is the one
+  // showing the subtitles, and a second copy here would only be in the way.
   const box = document.createElement("div");
   box.id = "floatSub";
   box.innerHTML = "<div></div>";
   let boxZh = null, boxTimer = 0;
-  let spot = JSON.parse(localStorage.floatSpot || "null") || { x: 0.5, y: 0.8 };
   let boxSize = +localStorage.floatSize || 28;
 
-  function place() {
-    const host = box.parentElement;
-    if (!host) return;
-    const x = Math.max(0, Math.min(host.clientWidth - box.offsetWidth, spot.x * host.clientWidth - box.offsetWidth / 2));
-    const y = Math.max(0, Math.min(host.clientHeight - box.offsetHeight, spot.y * host.clientHeight - box.offsetHeight / 2));
-    Object.assign(box.style, { left: x + "px", top: y + "px", fontSize: boxSize + "px" });
-  }
   function refreshBox() {
+    box.hidden = !!floating;
+    if (floating) return;
     paint(box.firstChild, current(), boxZh ?? wantsZh());
-    place();
+    box.style.fontSize = boxSize + "px";
   }
   document.addEventListener("fullscreenchange", () => {
     clearInterval(boxTimer);
@@ -55,7 +51,7 @@
     refreshBox();
     boxTimer = setInterval(refreshBox, 150);
   });
-  ["click", "dblclick", "pointerup"].forEach((name) => box.addEventListener(name, (e) => e.stopPropagation()));
+  ["click", "dblclick", "pointerdown", "pointerup"].forEach((name) => box.addEventListener(name, (e) => e.stopPropagation()));
   box.addEventListener("contextmenu", (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -68,26 +64,6 @@
     localStorage.floatSize = boxSize;
     refreshBox();
   }, { passive: false });
-  box.addEventListener("pointerdown", (e) => {
-    e.stopPropagation();
-    if (e.button !== 0) return;
-    const host = box.parentElement.getBoundingClientRect(), mine = box.getBoundingClientRect();
-    const dx = e.clientX - (mine.left + mine.width / 2), dy = e.clientY - (mine.top + mine.height / 2);
-    box.setPointerCapture(e.pointerId);
-    const move = (ev) => {
-      spot = { x: (ev.clientX - dx - host.left) / host.width, y: (ev.clientY - dy - host.top) / host.height };
-      place();
-    };
-    const up = () => {
-      localStorage.floatSpot = JSON.stringify(spot);
-      box.removeEventListener("pointermove", move);
-      box.removeEventListener("pointerup", up);
-      box.removeEventListener("pointercancel", up);
-    };
-    box.addEventListener("pointermove", move);
-    box.addEventListener("pointerup", up);
-    box.addEventListener("pointercancel", up);
-  });
 
   // ------------------------------------------------------------ a window of its own
   var floating = null;  // {kind: "native", live} or {kind: "page", win, line, live}
@@ -112,11 +88,6 @@
     mark();
   }
 
-  function command(name) {
-    if (name !== "toggle") return;
-    if (fromLive()) window.liveControl.toggle(); else if (video.paused) video.play(); else video.pause();
-  }
-
   async function publish() {
     if (!floating || sending || Date.now() - sentAt < 200) return;
     // "open" is still false while the window is being opened: do not take that as closed
@@ -129,7 +100,6 @@
       Object.entries({ html: line?.html || "", zh: line?.zh || "", roma: line?.roma ? "1" : "", show: wantsZh() ? "1" : "",
         playing: playing() ? "1" : "", tokens: JSON.stringify(tokensOf(line?.html)), lang: UI_LANG }).forEach(([k, v]) => fd.append(k, v));
       const r = await (await fetch("/api/float/line", { method: "POST", body: fd })).json();
-      r.commands.forEach(command);
       if (r.open) floating.seen = true;
       else if (floating?.seen) stop();
     } catch { /* try again at the next tick */ } finally {

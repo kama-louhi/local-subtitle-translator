@@ -69,7 +69,6 @@
   <section id="liveRight">
     <header id="liveHead">
       <div id="liveTitle"></div>
-      <button type="button" id="liveAllZh" class="pill" title="顯示全部翻譯（也可以在單句上按右鍵）">翻譯</button>
       <button type="button" id="liveRecords" class="pill" title="看過的直播自動存下的文字紀錄">紀錄</button>
       <button type="button" id="liveHelp" class="hic" title="操作手冊"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 17h-2v-2h2v2zm2.1-7.7-.9.9c-.7.7-1.2 1.3-1.2 2.8h-2v-.5c0-1.1.5-2.1 1.2-2.8l1.2-1.3c.4-.4.6-.9.6-1.400a2 2 0 0 0-4 0H8a4 4 0 0 1 8 0c0 .9-.4 1.7-.9 2.3z"/></svg></button>
       <button type="button" id="liveGear" class="hic" title="設定"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.7 7.7 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.3 7.3 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.3 7.3 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.7 7.7 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.3 7.3 0 0 0 1.7 1L11 21h4l.4-2.7a7.3 7.3 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5A3.5 3.5 0 1 1 13 8.5a3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
@@ -84,13 +83,16 @@
       <button id="liveStart" class="pill accent">開始</button>
     </form>
     <div id="liveBar">
-      <div class="seg" id="liveRuby" title="日文讀音" hidden>
+      <div class="seg" id="liveRuby" title="日文讀音">
         <button type="button" data-v="hira">假名</button><button type="button" data-v="roma">拼音</button><button type="button" data-v="none">關</button>
       </div>
+      <button type="button" id="liveAllZh" class="pill" title="顯示全部翻譯（也可以在單句上按右鍵）">翻譯</button>
+      <span class="liveLag" title="畫面距離目前直播的秒數" hidden></span>
       <div id="liveState"></div>
     </div>
     <div id="liveList"></div>
   </section>
+  <div id="barHot" class="barhot" aria-hidden="true"></div>
   <div id="liveControls">
     <div id="liveSeek"><div id="liveHeard"></div><div id="liveFill"></div><div id="liveKnob"></div></div>
     <div id="liveRow">
@@ -100,11 +102,12 @@
         <button type="button" id="liveFwd" class="ic" title="快進"><svg viewBox="0 0 24 24"><path d="M12 5V2l5 4-5 4V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z"/><text x="12" y="16.5" text-anchor="middle" class="skipNum" font-size="7" font-weight="700">5</text></svg></button>
         <span id="liveBadge">直播</span>
         <span id="liveTime"></span>
+        <span class="liveLag" hidden></span>
       </div>
       <div class="grp">
         <div class="seg" id="liveView">
           <button type="button" data-v="now" title="畫面最即時，字幕晚幾秒出現">即時畫面</button>
-          <button type="button" data-v="sync" title="畫面晚約 20～25 秒，字幕跟講話同時出現">同步畫面</button>
+          <button type="button" data-v="sync" title="畫面晚約 15～30 秒（看翻譯引擎），翻譯跟講話同時出現">同步畫面</button>
         </div>
         <select id="liveQual" title="畫質"><option value="0">畫質：自動</option></select>
         <button type="button" id="liveMute" class="ic" title="靜音"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button>

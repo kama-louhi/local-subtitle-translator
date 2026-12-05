@@ -35,8 +35,13 @@ KEEP_LINES = 300
 BACKLOG = 5          # translations waiting; older ones are skipped so the subtitles stay current
 RETRIES = 5          # reconnections in a row that did not last
 IDLE_STOP = 90       # nobody has been watching for this long (page closed): stop and free the graphics card
-SYNC_BACK = 16       # seconds of finished pieces the synchronized picture starts behind (time to recognize and translate)
-SYNC_BACK_GEMINI = 22
+# The synchronized picture is held back just long enough for the translation of what is said to be there by the time
+# it is shown: as long as that has been measured to take, while following.
+SYNC_START = 16      # seconds behind the broadcast, until enough has been measured
+SYNC_START_GEMINI = 26   # the same while Gemini does the translating: requests are spaced out and take their time
+SYNC_MIN, SYNC_MAX = 8, 40
+NOW_BACK = 4         # how far behind the newest picture starts in a chosen quality
+RESERVE = 12         # seconds of picture the player is given ahead of what it shows, at most
 GEMINI_EVERY = 6     # seconds between requests: lines that arrive meanwhile go together (free keys allow few requests)
 GEMINI_EVERY_DRAFTED = 20  # the same, when there is already a translation on screen
 GEMINI_BATCH = 16
@@ -212,6 +217,7 @@ class Session:
         self.stopping = threading.Event()
         self.seen = time.time()
         self.ffmpeg = None
+        self.listening = "收聽中…"
         self.audio = bytearray()   # not yet recognized, 16-bit mono
         self.head = None           # broadcast time of the first sample in it, if the stream says
         self.pictures = {}         # height -> source with picture, for the app's own player and screenshots
@@ -222,6 +228,7 @@ class Session:
         self.frames = {}           # id -> captured picture
         self.folder = None
         self.audio_lock = threading.Lock()
+        self.waits = collections.deque(maxlen=40)     # clock minus broadcast time of a sentence when its translation came
         self.ended = False         # no more sound is coming
         self.archive, self.duration = False, 0.0
         self.position = 0.0        # archive: where the viewer is
@@ -244,6 +251,7 @@ class Session:
             self.translator = self._load_translator(True)  # says what is missing, and the engine stays as it was
         if engine == "gemini":
             G.reset()
+        self.waits.clear()  # the other engine takes its own time
         self.engine, self.warning, self.notice, self.spent_until, self.switched = engine, "", "", 0.0, True
         if engine == "local":
             self._refill()
@@ -262,7 +270,7 @@ class Session:
         with self.lines_lock:
             for x in self.lines:
                 if not x["zh"] and (queued or not x["pending"] or x.get("waiting")) and not x.get("shot"):
-                    x.update(pending=True, quota=False, skipped=False, waiting=False)
+                    x.update(pending=True, quota=False, skipped=False, waiting=False, counted=True)  # late for another reason
                     self.missed.append(x)
 
     def reword(self, entries):
@@ -315,7 +323,7 @@ class Session:
         return {"state": self.state, "message": self.message, "title": self.title, "video": self.video,
                 "target": self.target, "lines": lines, "now": time.time(), "timed": self.timed,
                 "picture": bool(self.pictures), "heights": sorted(self.pictures, reverse=True), "relay": dict(self.relay_info), "engine": self.engine, "warning": self.warning,
-                "notice": self.notice, "lang": self.lang or "auto",
+                "notice": self.notice, "lang": self.lang or "auto", "need": self.sync_need(),
                 "archive": self.archive, "duration": self.duration, "heard": [list(x) for x in self.heard]}
 
     # ------------------------------------------------------------ work (the caller already holds the GPU)
@@ -326,7 +334,9 @@ class Session:
             self.title, self.video, self.pictures = found["title"], found["video"], found["pictures"]
             self.archive, self.duration = found["archive"], found["duration"]
             self.message = "載入語音辨識模型…"
-            model, _dev = P._load_whisper()
+            model, device = P._load_whisper(live=True)
+            if device == "CPU":
+                self.listening = "收聽中（沒有可用的 NVIDIA 顯示卡，用 CPU 辨識）"
             self.message = "準備翻譯模型…"
             try:
                 translator = self.translator = self._load_translator()
@@ -344,7 +354,7 @@ class Session:
                 self._follow(model, found["sound"])
             else:
                 threading.Thread(target=self._listen, args=(found["sound"],), daemon=True).start()
-                self.state, self.message = "live", "收聽中…"
+                self.state, self.message = "live", self.listening
                 self._recognize(model)
             self.todo.put(None)
             self._wait_for(translating)
@@ -444,7 +454,7 @@ class Session:
                 if not block:
                     break
                 if not received and self.state == "live":
-                    self.message = "收聽中…"
+                    self.message = self.listening
                 received += len(block)
                 with self.audio_lock:
                     self.audio += block
@@ -811,6 +821,7 @@ class Session:
                 line["pending"] = False
                 return
             line.update(zh=zh, pending=False, shown=time.time())
+        self._arrived(line)
 
     def _again(self, model, line, entries):
         """Translate a line anew for a new word; the old translation stays unless the new one really uses it."""
@@ -868,26 +879,49 @@ class Session:
                 x.update(text=src, zh=zh or x["zh"], pending=False, skipped=False, checked=True, shown=time.time())
                 if ruby:
                     x["words"] = ruby
+            self._arrived(x)
 
 
     # ------------------------------------------------------------ the app's own player (synchronized picture)
+    def _arrived(self, line):
+        """A line has its (first) translation: note how long after being said that was."""
+        if line["zh"] and line.get("when") and not self.archive and not line.get("counted") and not line.get("waiting"):
+            line["counted"] = True
+            self.waits.append(time.time() - line["when"])
+
+    def sync_start(self):
+        return SYNC_START_GEMINI if self.engine == "gemini" and not S.get("local_translate") else SYNC_START
+
+    def sync_need(self):
+        """Seconds behind the broadcast the picture has to be for nearly every translation to be there in time, or
+        None while too little has been heard to tell."""
+        if len(self.waits) < 8:
+            return None
+        late = sorted(self.waits)
+        return round(min(SYNC_MAX, max(SYNC_MIN, late[int(0.95 * (len(late) - 1))] + 1.5)), 1)
+
     def play(self, token, synced, height=0):
         """The stream as fragmented MP4 for a <video> element, played at normal speed from a few pieces back."""
         source = _choose(self.pictures, height or 720)
         if not source:
             raise RuntimeError("這個直播沒有可以直接播放的畫面。")
-        back, base = 1, None
+        back, base, burst = 1, None, 3.0
         pieces = playlist(source)
         if pieces:
-            if synced:
-                total = 0.0
-                for back, piece in enumerate(reversed(pieces), 1):
-                    total += piece["length"]
-                    if total >= (SYNC_BACK_GEMINI if self.engine == "gemini" else SYNC_BACK):
-                        break
+            wanted = (self.sync_need() or self.sync_start()) if synced else NOW_BACK
+            total = 0.0
+            for back, piece in enumerate(reversed(pieces), 1):
+                total += piece["length"]
+                # synchronized: counted from the clock, as what has to be waited for is; else from the newest picture
+                behind = time.time() + 1 - piece["time"] if synced and piece["time"] else total
+                if behind >= wanted:
+                    break
             base = pieces[-back]["time"]
+            # Hand the player a reserve at once, out of what is already there: without one, any piece that arrives
+            # late (large ones, at high quality) stops the picture. Where it starts, and so how far behind it is, stays.
+            burst = max(3.0, min(total - 2, RESERVE))
         self.stop_relay()
-        paced = ["-readrate", "1", "-readrate_initial_burst", "3"]
+        paced = ["-readrate", "1", "-readrate_initial_burst", f"{burst:g}", "-readrate_catchup", "4"]  # refill after a hiccup
         inputs, maps = [*paced, *_input(source, back)], []
         if source["separate"]:  # -isync keeps the two in step even if one starts a piece later
             inputs += [*paced, "-isync", "0", *_input(source["sound"], back)]
@@ -895,7 +929,7 @@ class Session:
         cmd = [P.ffmpeg_exe(), "-nostdin", "-loglevel", "error", *inputs, *maps, "-c", "copy", "-bsf:a", "aac_adtstoasc", "-movflags", "frag_keyframe+empty_moov+default_base_moof",
                "-frag_duration", "500000", "-f", "mp4", "pipe:1"]
         relay = self.relay = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        self.relay_info = {"token": token, "base": base}
+        self.relay_info = {"token": token, "base": base, "step": pieces[-1]["length"] if pieces else None}
 
         def chunks():
             try:

@@ -30,6 +30,7 @@ DATA, DATA_WARNING = storage.startup_data_dir()  # changed at runtime by set_dat
 BROWSER_EXT = {".mp4", ".webm", ".m4v", ".mov", ".mp3", ".m4a", ".ogg", ".wav"}
 
 WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
+CPU_LIVE_MODEL = "small"  # for streams on a computer without a usable NVIDIA card
 MAIN_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 OLLAMA_URL = MAIN_URL  # the server in use: find_model() may move to one of our own
 CUSTOM_OLLAMA = "OLLAMA_URL" in os.environ  # a server the user pointed us at is the only one we talk to
@@ -520,15 +521,30 @@ def fetch_subtitles(job):
 
 
 # ---------------------------------------------------------------- step 2b: transcribe
-def _load_whisper():
+def _load_whisper(live=False):
+    """-> (model, "GPU" or "CPU"), whatever the computer has. live: it has to keep up with a running stream."""
+    import numpy as np
     from faster_whisper import WhisperModel
-    try:
-        return WhisperModel(WHISPER_MODEL, device="cuda", compute_type="float16",
-                            download_root=storage.whisper_root()), "GPU"
-    except Exception as e:  # noqa: BLE001
-        print("[whisper] CUDA unavailable, falling back to CPU:", e)
-        return WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8",
-                            download_root=storage.whisper_root()), "CPU"
+
+    def load(name, device, kind):
+        return WhisperModel(name, device=device, compute_type=kind, download_root=storage.whisper_root())
+
+    for kind in ("float16", "int8_float16"):  # the second needs less memory, and older cards only manage that
+        try:
+            model = load(WHISPER_MODEL, "cuda", kind)
+            # an old driver, a missing library or too little memory may only show once the card is put to work
+            list(model.transcribe(np.zeros(16000, dtype="float32"), language="en", beam_size=1, without_timestamps=True)[0])
+            return model, "GPU"
+        except Exception as e:  # noqa: BLE001
+            print(f"[whisper] graphics card not usable ({kind}):", e)
+            if "CUDA-capable device" in str(e):  # there is none: no use trying again
+                break
+    model = None
+    gc.collect()
+    # on the processor the large model is slower than speech itself: a stream needs the small one
+    name = CPU_LIVE_MODEL if live and "WHISPER_MODEL" not in os.environ else WHISPER_MODEL
+    print("[whisper] using the processor:", name)
+    return load(name, "cpu", "int8"), "CPU"
 
 
 # stock phrases Whisper invents over instrumental parts when nothing is filtered out

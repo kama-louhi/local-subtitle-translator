@@ -81,6 +81,7 @@
     if ($("#livePlayPath").getAttribute("d") !== path) $("#livePlayPath").setAttribute("d", path);
     $("#live").classList.toggle("on-air", running && playing());
     $("#livePlay").disabled = !(token || videoId);
+    showBar();
   }
   function togglePlay() {
     if (token) {
@@ -94,6 +95,29 @@
     }
     showPlay();
   }
+  // ------------------------------------------------------------ the bar underneath: there while the mouse is at it
+  const bar = $("#liveControls");
+  let atBar = false, held = false, leaving = 0;
+  function showBar() {
+    const stopped = token ? own.paused && own.currentTime > 0 : !!videoId && (yt.playerState === 2 || yt.playerState === 0);
+    const choosing = document.activeElement === $("#liveQual");
+    $("#live").style.setProperty("--barh", $("#liveControls").offsetHeight + "px");  // the list makes room for the bar
+    $("#live").classList.toggle("bar-on", atBar || held || stopped || choosing);
+    $("#live").classList.toggle("bar-near", atBar);
+  }
+  for (const el of [bar, $("#barHot")]) {
+    el.addEventListener("pointerenter", () => { clearTimeout(leaving); atBar = true; showBar(); });
+    el.addEventListener("pointerleave", () => { clearTimeout(leaving); leaving = setTimeout(() => { atBar = false; showBar(); }, 700); });
+  }
+  bar.addEventListener("pointerdown", () => (held = true));  // dragging the volume or the timeline may leave the bar
+  ["pointerup", "pointercancel"].forEach((n) => addEventListener(n, () => { if (held) { held = false; showBar(); } }));
+  $("#liveQual").addEventListener("change", () => $("#liveQual").blur());
+  // a button clicked with the mouse keeps the focus; a shortcut key pressed later would then hold the bar open
+  bar.addEventListener("click", (e) => { if (e.detail) e.target.closest("button")?.blur(); });
+  $("#barHot").onclick = () => togglePlay();
+  $("#barHot").ondblclick = () => $("#liveFull").click();
+  $("#liveLeft").addEventListener("click", (e) => { if (e.target.id === "liveLeft" && videoId) togglePlay(); });
+
   $("#livePlay").onclick = togglePlay;
   own.onclick = togglePlay;
   own.ondblclick = () => $("#liveFull").click();
@@ -101,13 +125,26 @@
   setInterval(showPlay, 500);
   window.liveControl = { running: () => running, toggle: togglePlay };  // for the floating subtitles
 
+  // The synchronized picture starts a guess behind. Once it is known how long the sentences take, start it again
+  // if that is clearly more (subtitles come late) or less (waiting for nothing) than it is held back now.
+  let fitted = 0;
+  function fitDelay() {
+    const r = status.relay, is = behind();
+    if (!token || view !== "sync" || status.archive || !status.need || r.token !== token || !is || own.currentTime < 8) return;
+    const off = status.need > is + 1.5 || is - status.need >= r.step + 4;  // readier to wait longer than to cut it fine
+    if (!off || own.paused || Date.now() - fitted < 120000) return;
+    fitted = Date.now();
+    stopOwn();
+    startOwn();
+  }
+
   /** Which picture to show: YouTube's player for "now" in automatic quality; otherwise (synchronized, a chosen
       quality, or a site without such a player) ours. */
   function showPicture() {
     const ours = !status.archive && running && status.state === "live" && status.picture && (view === "sync" ? status.timed : !status.video || quality);
     if (ours) {
       embed("");
-      if (!token) startOwn();
+      if (!token) startOwn(); else fitDelay();
     } else {
       stopOwn();
       if (running) embed(status.video || "");
@@ -199,6 +236,21 @@
     if (token) return status.relay.token === token && status.relay.base ? status.relay.base + own.currentTime : 0;
     return videoId ? yt.mediaReferenceTime || 0 : 0;
   }
+
+  /** Seconds the picture on screen is behind the broadcast, or 0 if that cannot be told. */
+  function behind() {
+    if (!running || archive() || !playing() && !(token || videoId)) return 0;
+    const at = pictureTime(), s = at > 1e9 ? Date.now() / 1000 - at : 0;  // only a real broadcast time says anything
+    return s > 0 && s < 600 ? s : 0;  // YouTube's player now and then reports the start of the stream instead
+  }
+  function showLag() {
+    const s = behind(), text = s ? `延遲 ${Math.round(s)} 秒` : "";
+    for (const el of document.querySelectorAll(".liveLag")) {
+      if (el.dataset.text !== text) el.textContent = el.dataset.text = text;
+      el.hidden = !text;
+    }
+  }
+  setInterval(showLag, 250);
 
   // ------------------------------------------------------------ volume: one setting shared with the video screen
   function sound() {
@@ -350,15 +402,28 @@
     list.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
   };
 
+  // a list that is being followed stays at its newest line while the bar pushes its lower edge up and down
+  let following = true;
+  list.addEventListener("scroll", () => (following = list.scrollHeight - list.scrollTop - list.clientHeight < 80));
+  new ResizeObserver(() => { if (following) list.scrollTop = list.scrollHeight; }).observe(list);
+
   window.redrawLive = () => {  // the reading switch was changed
     const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
     draw();
     if (atEnd) list.scrollTop = list.scrollHeight;
   };
 
+  // the reading switch stays in its place; it goes only when the stream is known not to be Japanese
+  function showRuby() {
+    const spoken = status.lines.filter((l) => l.lang);
+    $("#liveRuby").hidden = !hasReadings(status.lines)
+      && ($("#liveLang").value === "en" || (spoken.length > 0 && spoken.every((l) => l.lang === "en")));
+  }
+  $("#liveLang").addEventListener("change", showRuby);
+
   function draw() {
     const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
-    $("#liveRuby").hidden = !hasReadings(status.lines);  // only there is Japanese to annotate
+    showRuby();
     let visible = status.lines;
     if (running && view === "sync" && token) {  // show each line when the held-back picture gets to it
       const at = pictureTime();

@@ -1,5 +1,29 @@
 # 版本紀錄 / Changelog
 
+## 1.1.4（2026-12-05）
+- 直播下方的控制列平常隱藏，滑鼠移到畫面下方才出現（暫停時保持顯示）；出現時字幕清單和彈幕跟著往上移，不會被擋住
+  *The live control bar stays out of the way until the mouse moves to the bottom of the picture (kept while paused); the subtitle list and the chat move up with it so nothing hides behind it*
+- 放大時的字幕固定在畫面下方；開著懸浮字幕視窗時不再重複出現一份
+  *Full-screen subtitles are fixed at the bottom; no second copy while the floating window is open*
+- 修正高畫質直播容易卡頓：播放前先備好一段畫面
+  *Fixed stutter on high quality streams: the player now gets a reserve of picture*
+- 從 GitHub 下載安裝：套件版本固定為實際測試過的組合，清單更新時自動補裝，裝完會檢查能否載入
+  *Installing from GitHub: package versions are pinned to the tested set, a changed list is installed automatically, and loading is checked afterwards*
+- 讓不同電腦都能跑：顯示卡用不起來（缺元件、舊卡、記憶體不足）自動換方式或改用 CPU；沒有顯示卡時直播改用小模型；缺 WebView2 改開瀏覽器；連接埠被占用自動換一個；搬來的舊環境自動重建；缺 Visual C++ 時協助安裝
+  *Runs on more computers: an unusable graphics card (missing library, old card, short of memory) leads to another setting or the CPU; streams use a small model without a card; without WebView2 the browser opens; a taken port is replaced; a copied environment is rebuilt; help with a missing Visual C++ runtime*
+- 直播畫面即時顯示落後直播幾秒
+  *The live screen shows how many seconds the picture is behind, updating live*
+- 同步畫面的延遲依實測自動調整，讓翻譯跟講話同時出現（原本固定約 20～25 秒）
+  *The synchronized picture's delay now follows how long translations are measured to take, so they are there in time (it was a fixed 20–25 s)*
+- 直播的「翻譯」按鈕移到假名／拼音切換旁邊
+  *The live screen's Translation button moved next to the reading switch*
+- 開關懸浮字幕不再動主視窗：不自動縮小，關掉後也不改變大小或把縮小的程式叫出來
+  *Opening or closing the floating subtitles leaves the main window alone: no auto-minimize, no resizing, no popping up*
+- 懸浮字幕框拿掉播放／暫停按鈕，只留翻譯和關閉
+  *The floating subtitle frame lost its play / pause button: translation and close remain*
+- 直播的假名／拼音切換在字幕出現前就顯示（英文直播才收起）
+  *The live reading switch is there before the first line (hidden only for English streams)*
+
 ## 1.1.3（2026-12-05）
 - 直播字幕上方新增「假名／拼音／關」，不用切回影片模式
   *The reading switch (kana / romaji / off) is now on the live screen too*

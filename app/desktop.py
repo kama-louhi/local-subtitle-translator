@@ -25,7 +25,7 @@ def prepare():
     if getattr(sys, "frozen", False):  # windowed exe has no console: keep a log file instead
         sys.stdout = sys.stderr = open(LOG, "w", encoding="utf-8", buffering=1)
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
-    # with only the floating subtitles open the main window is minimized: it must keep running at full speed
+    # the main window may be minimized or covered while the floating subtitles are open: it must keep running
     os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-background-timer-throttling "
                           "--disable-renderer-backgrounding --disable-backgrounding-occluded-windows")
     # ffmpeg / nvidia-smi / yt-dlp helpers must not flash black console windows
@@ -85,7 +85,7 @@ def start_server():
 
 
 class FloatingWindow:
-    """The floating subtitles (see overlay.py); the main window steps aside meanwhile."""
+    """The floating subtitles (see overlay.py). Opening and closing them leaves the main window as it is."""
 
     def __init__(self, main):
         self.main, self.overlay = main, None
@@ -99,18 +99,13 @@ class FloatingWindow:
             if self.overlay is shown:
                 self.overlay = None
                 floating.closed()
-                try:
-                    self.main.restore()
-                except Exception:  # noqa: BLE001  the main window is already going away
-                    traceback.print_exc()
 
-        shown = self.overlay = Overlay(floating.current, floating.ask, closed)
+        shown = self.overlay = Overlay(floating.current, closed)
         try:
             shown.start()
         except RuntimeError:
             self.overlay = None
             raise
-        self.main.minimize()
 
     def close(self):
         if self.overlay:
@@ -269,6 +264,29 @@ def selftest():
     return 0 if ok else 1
 
 
+def has_webview2():
+    """Is the part of Windows that shows our page there? Older Windows 10 installations may lack it."""
+    import winreg
+    key = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    for hive, base in ((winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node"), (winreg.HKEY_LOCAL_MACHINE, "SOFTWARE"),
+                       (winreg.HKEY_CURRENT_USER, "Software")):
+        try:
+            with winreg.OpenKey(hive, base + "\\" + key) as found:
+                if winreg.QueryValueEx(found, "pv")[0] not in ("", "0.0.0.0"):
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def in_browser(url):
+    """Without it our window would show a broken page: use the browser, and keep serving until told to stop."""
+    import ctypes
+    webbrowser.open(url)
+    ctypes.windll.user32.MessageBoxW(0, "這台電腦缺少 Microsoft Edge WebView2，已改用瀏覽器開啟。\n用完後按「確定」結束程式。\n\n"
+                                     "Microsoft Edge WebView2 is missing, so the app opened in your browser.\nPress OK when you are done.", TITLE, 0x40)
+
+
 def main():
     prepare()
     try:
@@ -278,6 +296,9 @@ def main():
             os._exit(code)
         start_ollama()
         url = start_server()
+        if not has_webview2():
+            in_browser(url)
+            stop_all()
         import webview
 
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
@@ -295,6 +316,10 @@ def main():
         import ctypes
         ctypes.windll.user32.MessageBoxW(0, f"啟動失敗，詳細內容在： / Could not start. Details in:\n{LOG}\n\n{traceback.format_exc()[-600:]}", TITLE, 0x10)
         os._exit(1)
+    stop_all()
+
+
+def stop_all():
     if "live" in sys.modules:
         sys.modules["live"].shutdown()
     if "storage" in sys.modules:

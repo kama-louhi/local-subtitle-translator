@@ -17,12 +17,12 @@ const liveScreen = `<div class="m-modes"><u id="mVideoTab" class="on">影片</u>
   <div class="m-left m-low"><div class="m-video"><div class="m-cap">こんばんは！</div><u class="m-x" id="mX">✕</u>
   <div class="m-tools"><u id="mChatBtn" class="pill2">彈幕</u><u class="pill2">⛶ 擷取畫面文字</u></div>
   <div class="m-chat" id="mChat"><span>かわいい！</span><span>草</span><span>こんばんは〜</span><span>待ってた！</span></div></div></div>
-  <div class="m-right m-low"><div class="m-head"><u id="mAll" class="pill2">翻譯</u><u id="mRec" class="pill2">紀錄</u></div>
+  <div class="m-right m-low"><div class="m-head"><u id="mRec" class="pill2">紀錄</u></div>
   <div class="m-input" id="mLiveUrl">直播網址</div><div class="m-row"><u class="pill2" id="mEng">本機 / Gemini</u><u id="mLiveGo" class="m-btn">開始</u></div>
-  <div class="m-row"><u class="pill2" id="mRead">假名 / 拼音 / 關</u></div>
+  <div class="m-row"><span><u class="pill2" id="mRead">假名 / 拼音 / 關</u> <u id="mAll" class="pill2">翻譯</u></span></div>
   <div id="mLiveList">${line("v1", "", "こんばんは", "晚安", "")}${line("v2", "", "聞こえますか", "聽得到嗎", "")}</div></div>
   <div class="m-bar"><u id="mPlay">▶</u><u>● 直播</u><s></s><u id="mSync" class="pill2">即時畫面 / 同步畫面</u><u class="pill2">❐</u><u>⛶</u></div>`;
-const floating = `<div class="m-float" id="mFrame"><div class="m-ftools"><u>▶</u><u>譯</u><u>✕</u></div><span id="mFloat">今日はいい天気</span><i>今天天氣真好</i></div><u class="m-key" id="mKey">Ctrl+Alt+S</u>`;
+const floating = `<div class="m-float" id="mFrame"><div class="m-ftools"><u>譯</u><u>✕</u></div><span id="mFloat">今日はいい天気</span><i>今天天氣真好</i></div><u class="m-key" id="mKey">Ctrl+Alt+S</u>`;
 const pop = (id, title, body) => `<div class="m-pop" id="${id}"><h4>${title}</h4>${body}</div>`;
 
 const on = (sel, cls = "on") => () => stage.querySelectorAll(sel).forEach((e) => e.classList.add(cls));
@@ -90,19 +90,19 @@ const TOPICS = [
       { at: "#mRead", say: "「假名／拼音／關」切換日文讀音。", run: on("#mRead") },
       { at: "#v2 span", say: "右鍵看單句翻譯，「翻譯」一次全開。也能擷取畫面文字。", right: true, run: on("#v2", "zh") },
       { at: "#mChatBtn", say: "按「彈幕」，聊天室從右邊滑出蓋在畫面上；按欄內「框選翻譯」框住留言就能翻譯。", run: all(on("#mChatBtn"), on("#mChat")) },
-      { at: "#mSync", say: "「即時畫面」最新但字幕晚幾秒；「同步畫面」晚約 20 秒，字幕跟講話同時出現。", before: all(off("#mChatBtn"), off("#mChat")), run: on("#mSync") },
-      { at: "#mPlay", say: "最下面的列：播放、即時／同步、畫質、音量、懸浮字幕、全螢幕（放大後這排仍在）。切到「影片」時直播照樣播放。", run: () => {} },
+      { at: "#mSync", say: "「即時畫面」最新但字幕晚幾秒；「同步畫面」晚約 15～30 秒，翻譯跟講話同時出現。", before: all(off("#mChatBtn"), off("#mChat")), run: on("#mSync") },
+      { at: "#mPlay", say: "滑鼠移到下方，控制列才出現：播放、即時／同步、畫質、音量、懸浮字幕、全螢幕。切到「影片」時直播照樣播放。", run: () => {} },
       { at: "#mPlay", say: "直播存檔（YouTube）不用先下載：直接播放，字幕邊看邊產生。可拖時間軸，點字幕跳過去。", run: () => {} },
       { at: "#mX", say: "左上角 ✕ 關閉直播；看過的內容存在「紀錄」。", run: all(off("#mLiveList"), on("#mRec")) },
     ] },
   { name: "懸浮字幕", html: screen(speech) + floating,
     steps: [
-      { at: "#mFloatBtn", say: "按「懸浮字幕」圖示：主視窗縮小，只留置頂的字幕框。", run: all(on(".m-left, .m-right, .m-bar", "away"), on("#mFrame")) },
+      { at: "#mFloatBtn", say: "按「懸浮字幕」圖示：多一個置頂的字幕框，主視窗維持原樣。", run: on("#mFrame") },
       { at: "#mFloat", say: "拖框的中間移動位置，拖邊框或角落調整大小。", dy: -90, run: on("#mFrame", "moved") },
-      { at: "#mFloat", say: "按右鍵看翻譯；滑鼠移到框上會出現播放、翻譯和關閉按鈕。", right: true, run: on("#mFrame", "zh") },
+      { at: "#mFloat", say: "按右鍵看翻譯；滑鼠移到框上會出現翻譯和關閉按鈕。", right: true, run: on("#mFrame", "zh") },
       { at: "#mKey", say: "按 Ctrl+Alt+S 變成穿透字幕：只看得到字，滑鼠會穿過去。再按一次叫回框。", before: on("#mKey"), run: on("#mFrame", "through") },
       { at: "#mKey", say: "Ctrl+Alt+T 開關翻譯，Ctrl+Alt+X 關閉。快捷鍵可以在「設定」改。", before: text("#mKey", "Ctrl+Alt+T"), run: off("#mFrame", "zh") },
-      { at: "#mFloat", say: "在直播開的懸浮字幕，切到「影片」也會繼續。全螢幕時的字幕也能拖曳。", run: () => {} },
+      { at: "#mFloat", say: "在直播開的懸浮字幕，切到「影片」也會繼續。沒開懸浮字幕時，全螢幕的字幕固定在畫面下方。", run: () => {} },
     ] },
   { name: "片庫與設定",
     html: screen(speech) + pop("pLib", "片庫", `<div class="m-input" id="mItem">旅行の動画…　完成　🗑</div>`) + pop("pSet", "設定（齒輪）", `<div class="m-input">辨識＋翻譯引擎：本機 / Gemini</div><div class="m-input">畫面文字擷取：本機 / Gemini</div><div class="m-input">Gemini API key：••••••</div><div class="m-input">影片／模型存放資料夾：瀏覽…</div>`),

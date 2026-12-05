@@ -11,7 +11,7 @@ Paste a YouTube URL or pick a video file. The app transcribes **Japanese / Engli
 - Kana / romaji readings, click a line to jump, single-line playback, playback speed
 - Capture and translate text shown in the picture
 - Subtitles for live streams, with an optional picture held back to match them; the chat can slide over the picture, and boxed messages get translated (boxing needs the desktop program)
-- Floating subtitles: draggable in full screen, or alone in an always-on-top frame that can turn see-through
+- Floating subtitles: alone in a movable always-on-top frame that can turn see-through; in full screen they sit at the bottom of the picture
 - Edit or delete subtitles
 - Chinese / English interface, animated user guide
 

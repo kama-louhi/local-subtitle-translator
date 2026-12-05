@@ -76,7 +76,7 @@ def _wrap(tokens, font, small, limit):
     return lines
 
 
-BUTTONS = ("play", "zh", "close")
+BUTTONS = ("zh", "close")
 SIDE, GAP = 26, 2             # of the round buttons that appear while the mouse is on the frame
 
 
@@ -94,11 +94,7 @@ def _icon(name, label, on, over):
     def at(*points):
         return [v * SHARP for v in points]
 
-    if name == "play":
-        pen.polygon(at(7, 10, 18, 17, 7, 24), fill=ink)
-        pen.rectangle(at(20, 10, 23, 24), fill=ink)
-        pen.rectangle(at(26, 10, 29, 24), fill=ink)
-    elif name == "close":
+    if name == "close":
         pen.line(at(11, 11, 23, 23), fill=ink, width=3 * SHARP)
         pen.line(at(23, 11, 11, 23), fill=ink, width=3 * SHARP)
     else:
@@ -303,9 +299,9 @@ def _dispatch(hwnd, message, wparam, lparam):
 
 
 class Overlay:
-    def __init__(self, read_line, command, closed):
-        """read_line() -> {tokens, zh, show, lang}; command(name) sends play/pause back; closed() after it is gone."""
-        self.read_line, self.command, self.closed = read_line, command, closed
+    def __init__(self, read_line, closed):
+        """read_line() -> {tokens, zh, show, lang}; closed() after the window is gone."""
+        self.read_line, self.closed = read_line, closed
         try:
             saved = json.loads(SAVE.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -458,9 +454,7 @@ class Overlay:
         return self._button_at(x, y), zone(x, y, box.right - box.left, box.bottom - box.top), (mouse.x, mouse.y), box
 
     def _press(self, name):
-        if name == "play":
-            self.command("toggle")
-        elif name == "zh":
+        if name == "zh":
             line = self.read_line() or {}
             self.zh = not (self.zh if self.zh is not None else bool(line.get("show")))
         elif name == "close":

@@ -8,22 +8,16 @@ from fastapi import APIRouter, Form, HTTPException
 
 router = APIRouter(prefix="/api/float")
 host = None  # set by desktop.py: open() / close() / rekey()
-_state = {"open": False, "line": {}, "commands": []}
+_state = {"open": False, "line": {}}
 
 
 def closed():
     """The window is gone (closed by any means)."""
-    _state.update(open=False, line={}, commands=[])
+    _state.update(open=False, line={})
 
 
 def current():
     return _state["line"]
-
-
-def ask(name):
-    """Something pressed on the floating subtitles, for the page that plays the video."""
-    if name == "toggle":
-        _state["commands"].append(name)
 
 
 def _need_host():
@@ -70,5 +64,4 @@ def send_line(html: str = Form(""), zh: str = Form(""), roma: str = Form(""), sh
         parts = []
     _state["line"] = {"html": html[:20000], "zh": zh[:5000], "roma": roma == "1", "show": show == "1",
                       "playing": playing == "1", "tokens": parts, "lang": "en" if lang == "en" else "zh"}
-    commands, _state["commands"] = _state["commands"], []
-    return {"open": _state["open"], "commands": commands}
+    return {"open": _state["open"]}

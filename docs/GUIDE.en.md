@@ -18,7 +18,7 @@ Video on the left, line-by-line subtitles on the right, handy for learning Japan
 
 ## Requirements
 - Windows 10 / 11
-- An NVIDIA GPU with 6 GB or more video memory is recommended. Without one, speech recognition runs on the CPU and is much slower
+- An NVIDIA GPU with 6 GB or more video memory is recommended. Without one, or if it cannot be used, the CPU takes over by itself: videos are much slower, and streams use a smaller speech model (about 0.5 GB, less accurate) to keep up. With AMD / Intel graphics or an older computer, Gemini can do the translating
 - About 10 GB or more of disk space for packages and models
 - Internet for installation, model and YouTube downloads, and Gemini
 
@@ -27,6 +27,8 @@ Video on the left, line-by-line subtitles on the right, handy for learning Japan
 2. Double-click **`start.bat`**
 
 The first run sets everything up: installs Python with winget if needed, creates `.venv` and downloads the packages (large, takes a while), and asks whether to install [Ollama](https://ollama.com) for local translation. The app then opens at http://localhost:8765 . Use `start.bat` again next time; `setup.bat` installs without starting.
+
+Everyone gets the same package versions (listed in `constraints.txt`; only yt-dlp is always the newest). After copying a newer download over the old folder, `start.bat` notices a changed list and installs what is needed.
 
 The first video also downloads the models (about 1.6 GB for speech, several GB for translation).
 
@@ -76,7 +78,9 @@ Under **Settings → Storage folders**:
 | "Windows protected your PC" | Shown for downloaded files. Check the source, then More info → Run anyway |
 | Installation stopped halfway | Usually the network; run `setup.bat` again |
 | "Ollama is not installed" or "Cannot reach Ollama" | Install and run Ollama from https://ollama.com, then press Retry |
-| Recognition is slow | No NVIDIA GPU in use, so the CPU is doing the work |
+| Recognition is slow | No NVIDIA GPU in use, so the CPU is doing the work. With an NVIDIA card, update its driver first |
+| Opens in the browser instead of its own window | Microsoft Edge WebView2 is missing; install it from Microsoft and reopen |
+| Setup fails mentioning a long path | Move the folder somewhere shorter, such as `C:\yt-translator` |
 | Local translation reads awkwardly | A limit of small models; edit the line or use Gemini |
 | YouTube download fails | Often after site changes: `.venv\Scripts\python.exe -m pip install -U yt-dlp` |
 | Some lines have no translation | Usually Ollama stopped mid-way. The count shows above the subtitles; press Translate them |
@@ -92,7 +96,7 @@ Switch to **Live** in the top bar, paste the address of a running stream and pre
 
 | Control | What it does |
 |---|---|
-| Bar underneath | Play / pause, live / synced, quality, volume, floating subtitles, full screen (stays in full screen). The stream keeps playing when you switch to Video |
+| Bar underneath | Appears when the mouse moves to the bottom of the picture (stays while paused); the subtitles and chat move up with it: play / pause, live / synced, quality, volume, floating subtitles, full screen. The stream keeps playing when you switch to Video |
 | Stream archives | Paste a YouTube archive address (a stream that has only just ended works too); nothing is downloaded first. Subtitles appear about a minute and a half ahead of where you watch. Drag the timeline or click a line to jump |
 | 本機 (Local) / Gemini | Translation engine; can be switched while following. With Gemini, Gemini listens again, corrects and translates (API key needed; a free key allows few requests a day and runs out quickly on a stream) |
 | Local translation | Shown with Gemini (off by default): Gemini only listens and corrects the original; this computer translates |
@@ -101,7 +105,8 @@ Switch to **Live** in the top bar, paste the address of a running stream and pre
 | ✕ (top left of the picture) | Stop and close the stream |
 | Records | Followed streams are saved as text files (data\\live-records): view, delete, open the folder |
 | Auto-switch | Shown with Gemini: switch entirely to local when today's quota runs out. Per-minute limits are simply waited out |
-| Live / Synced | Live: newest picture, subtitles a few seconds later. Synced: picture about 20–25 s behind, subtitles appear as the words are spoken (the stream must carry time information) |
+| N s behind | How far the picture is behind the broadcast right now, updating live (when the stream carries time information) |
+| Live / Synced | Live: newest picture, subtitles a few seconds later. Synced: the picture is held back far enough for the translation to appear as the words are spoken; adjusted as measured, about 15 s with local translation and 20–30 s with Gemini (shorter with Local translation on; the stream must carry time information) |
 | Quality | Auto uses YouTube's player; a fixed quality uses the app's own player |
 | Translation | Show all translations (off by default; or right-click a line) |
 | Capture text | Freezes the current picture; draw a box to read and translate text |
@@ -115,9 +120,9 @@ Switch to **Live** in the top bar, paste the address of a running stream and pre
 Box-to-translate and the separate sign-in window need the desktop program (exe). Stream archives have no chat.
 
 ## Floating subtitles
-- **Full screen** (F): the current line floats over the picture. Drag it anywhere, right-click for the translation, scroll to change the size.
-- **Subtitles only**: press the floating subtitles icon. The main window minimizes and a subtitle frame stays on top of everything.
-  - Drag the middle to move it, a side or corner to resize; hover for play / pause, translation and close. Right-click also toggles the translation.
+- **Full screen** (F): the current line sits at the bottom of the picture. Right-click for the translation, scroll to change the size. While the floating window is open, no second copy is shown.
+- **Subtitles only**: press the floating subtitles icon and a subtitle frame stays on top of everything. The main window stays as it is; minimize it yourself to listen while doing something else.
+  - Drag the middle to move it, a side or corner to resize; hover for translation and close. Right-click also toggles the translation.
   - **Ctrl+Alt+S** makes it **see-through** (like a voice overlay): only the words show and the mouse passes through. Press again to get the frame back.
   - **Ctrl+Alt+T** toggles the translation, **Ctrl+Alt+X** closes. Exclusive full-screen games may cover it; use borderless window mode.
   - Floating subtitles opened on the live screen carry on, together with the stream, after you switch to Video.
