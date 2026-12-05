@@ -101,7 +101,7 @@ Switch to **Live** in the top bar, paste the address of a running stream and pre
 | 本機 (Local) / Gemini | Translation engine; can be switched while following. With Gemini, Gemini listens again, corrects and translates (API key needed; a free key allows few requests a day and runs out quickly on a stream) |
 | Local translation | Shown with Gemini (off by default): Gemini only listens and corrects the original; this computer translates |
 | 假名 / 拼音 / 關 (kana / romaji / off) | Japanese readings; one setting shared with Video mode and floating subtitles |
-| 彈幕 / Chat (top right of the picture) | Running YouTube streams: the chat slides over the picture. Press Box & translate in it: the chat is held still, then drag over messages; the result also joins the subtitle list (desktop program only; archives have no chat). Signing in from the chat opens a window of its own; close it to go back |
+| 彈幕 / Chat (top right of the picture) | Running YouTube or Twitch streams: the chat slides over the picture. Press Box & translate in it: the chat is held still, then drag over messages; the result also joins the subtitle list (desktop program only; archives have no chat). Signing in from the chat opens a window of its own; close it to go back |
 | ✕ (top left of the picture) | Stop and close the stream |
 | Records | Followed streams are saved as text files (data\\live-records): view, delete, open the folder |
 | Auto-switch | Shown with Gemini: switch entirely to local when today's quota runs out. Per-minute limits are simply waited out |
@@ -112,7 +112,7 @@ Switch to **Live** in the top bar, paste the address of a running stream and pre
 | Capture text | Freezes the current picture; draw a box to read and translate text |
 
 ### Chat and box-to-translate
-1. While following a running YouTube stream, press **彈幕 / Chat** at the top right of the picture; the chat slides over the picture, half see-through
+1. While following a running YouTube or Twitch stream, press **彈幕 / Chat** at the top right of the picture; the chat slides over the picture, half see-through
 2. To translate, press **Box & translate** in it: the chat is held still so it stops scrolling away
 3. Drag over messages on the still picture and release. The result shows over the picture (click to close it) and joins the subtitle list. Esc cancels
 4. To write in the chat, sign in from inside it: Google sign-in opens a separate **Login** window; close it to go back

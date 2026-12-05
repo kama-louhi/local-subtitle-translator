@@ -586,7 +586,7 @@
     if (s.warning && s.warning !== warned) toast(s.warning);
     warned = s.warning || "";
     showEngine();
-    window.liveChat?.(running && !s.archive ? s.video : "");  // YouTube offers its chat box for running streams
+    window.liveChat?.(running && !s.archive ? s.video || (s.twitch ? "twitch:" + s.twitch : "") : "");  // running streams have a chat box
     showQualities();
     showTime();
     if (!$("#live").hidden || token || videoId) showPicture();

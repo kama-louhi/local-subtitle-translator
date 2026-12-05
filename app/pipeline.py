@@ -296,6 +296,13 @@ def _download(job, url, folder, height):
     return files[0], info
 
 
+def explain(e):
+    """The wording of a failure as the user is shown it."""
+    if "not a bot" in str(e):
+        return "YouTube 暫時擋下了這個網路的讀取（要求確認不是機器人）。請隔一陣子再試；有開 VPN 先關掉。"
+    return str(e)
+
+
 def _playable(job, media, folder):
     """A file the built-in player can open: converted if the downloaded or given one is not."""
     if media.suffix.lower() in BROWSER_EXT:
@@ -1423,7 +1430,7 @@ def _run(job_id):
         import traceback
         traceback.print_exc()
         job["status"] = "error"
-        set_stage(job, job.get("stage", ""), job.get("progress", 0), f"錯誤：{e}")
+        set_stage(job, job.get("stage", ""), job.get("progress", 0), f"錯誤：{explain(e)}")
 
 
 def _worker():

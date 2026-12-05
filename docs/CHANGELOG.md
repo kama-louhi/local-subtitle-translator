@@ -1,6 +1,10 @@
 # 版本紀錄 / Changelog
 
 ## 1.1.5（2026-12-05）
+- Twitch 直播也有「彈幕」（Twitch 官方聊天室）
+  *Twitch streams have the chat too (Twitch's own chat box)*
+- YouTube 暫時拒絕讀取時，顯示看得懂的說明
+  *A plain explanation when YouTube refuses the connection for the time being*
 - 過濾語音辨識在音樂或雜音時自己編出的字句（例如「作詞・作曲・編曲 初音ミク」）
   *Credit lines that recognition invents over music or noise (such as 「作詞・作曲・編曲 初音ミク」) are filtered out*
 - 常用詞不再那麼容易冒出來：辨識到常用詞時會不帶提示再聽一次，聽起來對不上就不採用

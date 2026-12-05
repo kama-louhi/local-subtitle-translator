@@ -122,6 +122,8 @@ const EN = {
   "影片／模型存放資料夾：瀏覽…": "Folders: Browse…",
 };
 
+EN["YouTube 暫時擋下了這個網路的讀取（要求確認不是機器人）。請隔一陣子再試；有開 VPN 先關掉。"] = "YouTube is refusing this connection for now (it asks to confirm you are not a bot). Try again later; turn off any VPN.";
+
 const PATTERNS = [
   [/^延遲 (\d+) 秒$/, (m) => `${m[1]} s behind`],
   [/^［原生字幕］([\s\S]*)$/, (m) => "[Uploaded subs] " + m[1]],

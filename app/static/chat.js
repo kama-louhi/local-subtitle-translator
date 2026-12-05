@@ -1,4 +1,4 @@
-// The chat of a running stream, slid in over the right of the picture. It is YouTube's own chat box; to translate
+// The chat of a running stream, slid in over the right of the picture. It is the site's own chat box (YouTube or Twitch); to translate
 // some of it, the messages are boxed on the screen and read from there (desktop program only).
 (() => {
   const $ = (s) => document.querySelector(s);
@@ -10,7 +10,10 @@
   fetch("/api/float").then((r) => r.json()).then((j) => { desktop = !!j.native; pickBtn.hidden = !desktop; }).catch(() => {});
 
   function load() {
-    frame.src = `https://www.youtube.com/live_chat?v=${encodeURIComponent(video)}&embed_domain=${location.hostname}&dark_theme=1`;
+    const twitch = video.startsWith("twitch:") && video.slice(7);
+    frame.src = twitch
+      ? `https://www.twitch.tv/embed/${encodeURIComponent(twitch)}/chat?parent=${location.hostname}&darkpopout`
+      : `https://www.youtube.com/live_chat?v=${encodeURIComponent(video)}&embed_domain=${location.hostname}&dark_theme=1`;
   }
   window.chatSignedIn = () => { if (open) load(); };  // the sign-in window was closed: the chat may know us now
 

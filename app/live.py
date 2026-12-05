@@ -163,11 +163,12 @@ def _quick_sound(info):
 
 
 def resolve(url):
-    """-> {sound, pictures, title, video (YouTube id or ""), archive, duration}."""
+    """-> {sound, pictures, title, video (YouTube id or ""), twitch (channel or ""), archive, duration}."""
     import yt_dlp
     with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noplaylist": True, "format": "bestaudio/worst"}) as ydl:
         info = ydl.extract_info(url, download=False)
     video = info.get("id", "") if info.get("extractor_key") == "Youtube" else ""
+    twitch = info.get("display_id") or "" if info.get("extractor_key") == "TwitchStream" else ""
     duration = float(info.get("duration") or 0)
     if info.get("live_status") == "is_upcoming":
         raise RuntimeError("這個直播還沒開始。")
@@ -192,7 +193,7 @@ def resolve(url):
     for picture in pictures.values():
         if picture["separate"]:
             picture["sound"] = sound
-    return {"sound": sound, "pictures": pictures, "title": info.get("title") or url, "video": video,
+    return {"sound": sound, "pictures": pictures, "title": info.get("title") or url, "video": video, "twitch": twitch,
             "archive": archive, "duration": duration}
 
 
@@ -212,6 +213,7 @@ class Session:
         self.retuned = False       # archive: the language changed, so what was heard has to be heard again
         self.lang = None if lang in (None, "", "auto") else lang
         self.state, self.message, self.title, self.video = "starting", "連接直播中…", "", ""
+        self.twitch = ""           # the channel name of a Twitch stream: for its chat
         self.lines, self.next_id = [], 0
         self.lines_lock = threading.Lock()
         self.stopping = threading.Event()
@@ -320,7 +322,7 @@ class Session:
         if self.archive:  # hours of subtitles would be too much to send every time: those around the viewer
             lines = sorted((x for x in lines if self.position - 600 <= (x["when"] or 0) <= self.position + AHEAD + 60),
                            key=lambda x: x["when"] or 0)
-        return {"state": self.state, "message": self.message, "title": self.title, "video": self.video,
+        return {"state": self.state, "message": self.message, "title": self.title, "video": self.video, "twitch": self.twitch,
                 "target": self.target, "lines": lines, "now": time.time(), "timed": self.timed,
                 "picture": bool(self.pictures), "heights": sorted(self.pictures, reverse=True), "relay": dict(self.relay_info), "engine": self.engine, "warning": self.warning,
                 "notice": self.notice, "lang": self.lang or "auto", "need": self.sync_need(),
@@ -332,6 +334,7 @@ class Session:
         try:
             found = resolve(self.url)
             self.title, self.video, self.pictures = found["title"], found["video"], found["pictures"]
+            self.twitch = found["twitch"]
             self.archive, self.duration = found["archive"], found["duration"]
             self.message = "載入語音辨識模型…"
             model, device = P._load_whisper(live=True)
@@ -363,7 +366,7 @@ class Session:
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
             if not self.stopping.is_set():  # stopped in the middle of a download is not a fault
-                self.state, self.message = "error", f"錯誤：{e}"
+                self.state, self.message = "error", f"錯誤：{P.explain(e)}"
         finally:
             # why a session ended is otherwise impossible to tell afterwards (ASCII only: any console can print it)
             why = "stopped" if self.stopping.is_set() else "error" if self.state == "error" else "the sound ended"
