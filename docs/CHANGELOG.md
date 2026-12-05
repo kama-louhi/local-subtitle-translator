@@ -1,5 +1,9 @@
 # 版本紀錄 / Changelog
 
+## 1.1.7（2026-12-06）
+- 直播和直播存檔更省資源：字幕沒有變化就不重傳，紀錄檔沒有新內容就不重寫
+  *Streams and archives take less of the computer: unchanged subtitles are not sent again, and the record is only written when there is something new*
+
 ## 1.1.6（2026-12-05）
 - 新增「子母畫面」按鈕；懸浮字幕換成字幕框圖示
   *A picture-in-picture button; floating subtitles got a subtitle icon of their own*

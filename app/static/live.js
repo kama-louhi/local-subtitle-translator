@@ -683,8 +683,11 @@
     clearTimeout(timer);
     const mine = ++asked;
     let s;
-    try { s = await (await fetch(archive() ? `/api/live?at=${place()}` : "/api/live")).json(); } catch { if (mine === asked) timer = setTimeout(poll, 3000); return; }
+    const had = status.stamp ? status.lines : null;  // the lines we hold need not be sent again
+    const query = new URLSearchParams({ ...(archive() ? { at: place() } : {}), ...(had ? { seen: status.stamp } : {}) });
+    try { s = await (await fetch(`/api/live?${query}`)).json(); } catch { if (mine === asked) timer = setTimeout(poll, 3000); return; }
     if (mine !== asked) return;  // asked again meanwhile: an older answer must not win, nor start a second round of asking
+    if (!s.lines) s.lines = had || [];
     status = s;
     running = s.state === "starting" || s.state === "live";
     showStart();

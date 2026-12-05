@@ -454,8 +454,10 @@ def media(job_id: str, request: Request):
 
 # ---------------------------------------------------------------- live streams (separate from the library)
 @app.get("/api/live")
-def live_status(at: float = -1):
-    return L.status(at if at >= 0 else None)  # at: where the viewer of an archive is
+def live_status(at: float = -1, seen: str = ""):
+    # at: where the viewer of an archive is. Plain values only, so sent as they are: converting hundreds of lines
+    # one value at a time, several times a second, kept a processor core busy for nothing
+    return JSONResponse(L.status(at if at >= 0 else None, seen))
 
 
 @app.post("/api/live/start")

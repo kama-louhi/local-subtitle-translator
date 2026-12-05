@@ -197,6 +197,13 @@ def resolve(url):
             "archive": archive, "duration": duration}
 
 
+def _stamp(lines, of):
+    """A short mark that changes whenever anything about these lines does."""
+    seen = hash((of, tuple((x["id"], x.get("text"), x.get("zh"), x.get("pending"), x.get("waiting"), x.get("skipped"),
+                            x.get("quota"), x.get("checked"), x.get("when"), id(x.get("words"))) for x in lines)))
+    return f"{len(lines)}-{seen & 0xffffffffffff:x}"
+
+
 class Session:
     def __init__(self, url, lang, target, engine="local"):
         self.url, self.target, self.engine = url, target, engine
@@ -290,9 +297,13 @@ class Session:
                 lines = [dict(x) for x in self.log]
             if not lines:
                 return
+            stamp = _stamp(lines, self.title)
+            if self.record and stamp == getattr(self, "saved", None):  # nothing new since it was last written
+                return
             try:
                 self.record = self.record or records.new(self.title, self.started)
                 records.write(self.record, self.title, self.url, self.started, lines, self.archive)
+                self.saved = stamp
             except OSError:  # a full or missing disk must not end the stream
                 traceback.print_exc()
 
@@ -313,7 +324,9 @@ class Session:
         if self.relay and self.relay.poll() is None:
             self.relay.kill()
 
-    def snapshot(self, at=None):
+    def snapshot(self, at=None, seen=""):
+        """seen: the stamp of the lines the page already has. They are left out ("lines": None) if nothing about them
+        has changed: the page asks again every fraction of a second, and there may be hundreds."""
         self.seen = time.time()
         if at is not None and self.archive:
             self.position = max(0.0, min(at, self.duration))
@@ -322,8 +335,9 @@ class Session:
         if self.archive:  # hours of subtitles would be too much to send every time: those around the viewer
             lines = sorted((x for x in lines if self.position - 600 <= (x["when"] or 0) <= self.position + AHEAD + 60),
                            key=lambda x: x["when"] or 0)
+        stamp = _stamp(lines, self.started)
         return {"state": self.state, "message": self.message, "title": self.title, "video": self.video, "twitch": self.twitch,
-                "target": self.target, "lines": lines, "now": time.time(), "timed": self.timed,
+                "target": self.target, "stamp": stamp, "lines": None if stamp == seen else lines, "now": time.time(), "timed": self.timed,
                 "picture": bool(self.pictures), "heights": sorted(self.pictures, reverse=True), "relay": dict(self.relay_info), "engine": self.engine, "warning": self.warning,
                 "notice": self.notice, "lang": self.lang or "auto", "need": self.sync_need(),
                 "archive": self.archive, "duration": self.duration, "heard": [list(x) for x in self.heard]}
@@ -1138,12 +1152,12 @@ def stop():
         _session.stop()
 
 
-def status(at=None):
+def status(at=None, seen=""):
     if not _session:
         return {"state": "idle", "message": "", "title": "", "video": "", "lines": [], "now": time.time(),
                 "timed": False, "picture": False, "heights": [], "relay": {"token": "", "base": None}, "engine": "", "warning": "",
                 "archive": False, "duration": 0, "heard": []}
-    return _session.snapshot(at)
+    return _session.snapshot(at, seen)
 
 
 def stop_relay():
