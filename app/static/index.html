@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>影片字幕翻譯</title>
+<title>Subtitle Translator</title>
 <link rel="icon" href="/static/icon.ico">
 <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -44,7 +44,19 @@
     <video id="liveVideo" playsinline disablepictureinpicture hidden></video>
     <button type="button" id="liveClose" class="closeMedia" title="關閉直播" hidden>✕</button>
     <div id="liveEmpty">貼上直播或直播存檔網址，按「開始」</div>
+    <div id="liveTools">
+    <button type="button" id="liveChatBtn" class="pill capture" title="在畫面上疊出聊天室彈幕" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm3 6h10V7H7v2zm0 4h7v-2H7v2z"/></svg>彈幕</button>
     <button type="button" id="liveCapture" class="pill capture" title="在畫面上框出文字來辨識和翻譯" hidden><svg viewBox="0 0 24 24"><path d="M3 3h6v2H5v4H3V3zm12 0h6v6h-2V5h-4V3zM3 15h2v4h4v2H3v-6zm16 0h2v6h-6v-2h4v-4zM8 8h8v2h-3v6h-2v-6H8V8z"/></svg>擷取畫面文字</button>
+    </div>
+    <div id="chatShade" class="chatbox" aria-hidden="true"></div>
+    <div id="liveChat" class="chatbox">
+      <div id="chatHead"><b>彈幕</b><button type="button" id="chatPickBtn" class="pill" title="在彈幕上框出文字來翻譯" hidden>框選翻譯</button><button type="button" id="chatClose" title="收起彈幕">✕</button></div>
+      <div id="chatBody">
+        <iframe id="chatFrame" title="聊天室彈幕"></iframe>
+        <div id="chatPick" hidden><img id="chatStill" alt="" draggable="false"><div id="chatRect" class="caprect" hidden></div></div>
+      </div>
+    </div>
+    <div id="chatResult" hidden></div>
     <div id="liveCap" hidden>
       <img id="liveShotImg" alt="" draggable="false">
       <div id="liveCapRect" class="caprect" hidden></div>
@@ -72,6 +84,9 @@
       <button id="liveStart" class="pill accent">開始</button>
     </form>
     <div id="liveBar">
+      <div class="seg" id="liveRuby" title="日文讀音" hidden>
+        <button type="button" data-v="hira">假名</button><button type="button" data-v="roma">拼音</button><button type="button" data-v="none">關</button>
+      </div>
       <div id="liveState"></div>
     </div>
     <div id="liveList"></div>
@@ -405,6 +420,7 @@
 <script src="/static/app.js"></script>
 <script src="/static/shots.js"></script>
 <script src="/static/help.js"></script>
+<script src="/static/chat.js"></script>
 <script src="/static/live.js"></script>
 <script src="/static/float.js"></script>
 <script src="/static/words.js"></script>

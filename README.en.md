@@ -10,7 +10,7 @@ Paste a YouTube URL or pick a video file. The app transcribes **Japanese / Engli
 - Runs on your own computer, or optionally uses Google Gemini
 - Kana / romaji readings, click a line to jump, single-line playback, playback speed
 - Capture and translate text shown in the picture
-- Subtitles for live streams, with an optional picture held back to match them
+- Subtitles for live streams, with an optional picture held back to match them; the chat can slide over the picture, and boxed messages get translated (boxing needs the desktop program)
 - Floating subtitles: draggable in full screen, or alone in an always-on-top frame that can turn see-through
 - Edit or delete subtitles
 - Chinese / English interface, animated user guide

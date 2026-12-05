@@ -13,6 +13,7 @@ Video on the left, line-by-line subtitles on the right, handy for learning Japan
 - **For learners**: kana or romaji readings, click a line to jump, play one line or continue, 0.25–4× speed
 - **On-screen text**: draw a box on the picture to read and translate captions or signs, or use it to replace a speech line
 - **Editing**: change text, translation and timing; recognize or translate a single line again; delete one or many lines
+- **Live**: subtitles while a stream runs, stream archives, chat with box-to-translate, floating subtitles
 - **Also**: Chinese / English interface, animated user guide, video library, choosable storage folders
 
 ## Requirements
@@ -80,6 +81,8 @@ Under **Settings → Storage folders**:
 | YouTube download fails | Often after site changes: `.venv\Scripts\python.exe -m pip install -U yt-dlp` |
 | Some lines have no translation | Usually Ollama stopped mid-way. The count shows above the subtitles; press Translate them |
 | Ollama cannot read the translation model | Quit Ollama and reopen the app |
+| No Chat button on a stream | Only running YouTube streams have it; archives and other sites do not |
+| No Box & translate in the chat | The web version does not have it; use the desktop program (exe) |
 
 ## Inserting lines
 To add a missed line, pause there, press **+ Insert line** above the transcript, type the original and save (an empty translation is filled in), or use re-recognize to have that time range listened to.
@@ -93,6 +96,8 @@ Switch to **Live** in the top bar, paste the address of a running stream and pre
 | Stream archives | Paste a YouTube archive address (a stream that has only just ended works too); nothing is downloaded first. Subtitles appear about a minute and a half ahead of where you watch. Drag the timeline or click a line to jump |
 | 本機 (Local) / Gemini | Translation engine; can be switched while following. With Gemini, Gemini listens again, corrects and translates (API key needed; a free key allows few requests a day and runs out quickly on a stream) |
 | Local translation | Shown with Gemini (off by default): Gemini only listens and corrects the original; this computer translates |
+| 假名 / 拼音 / 關 (kana / romaji / off) | Japanese readings; one setting shared with Video mode and floating subtitles |
+| 彈幕 / Chat (top right of the picture) | Running YouTube streams: the chat slides over the picture. Press Box & translate in it: the chat is held still, then drag over messages; the result also joins the subtitle list (desktop program only; archives have no chat). Signing in from the chat opens a window of its own; close it to go back |
 | ✕ (top left of the picture) | Stop and close the stream |
 | Records | Followed streams are saved as text files (data\\live-records): view, delete, open the folder |
 | Auto-switch | Shown with Gemini: switch entirely to local when today's quota runs out. Per-minute limits are simply waited out |
@@ -100,6 +105,14 @@ Switch to **Live** in the top bar, paste the address of a running stream and pre
 | Quality | Auto uses YouTube's player; a fixed quality uses the app's own player |
 | Translation | Show all translations (off by default; or right-click a line) |
 | Capture text | Freezes the current picture; draw a box to read and translate text |
+
+### Chat and box-to-translate
+1. While following a running YouTube stream, press **彈幕 / Chat** at the top right of the picture; the chat slides over the picture, half see-through
+2. To translate, press **Box & translate** in it: the chat is held still so it stops scrolling away
+3. Drag over messages on the still picture and release. The result shows over the picture (click to close it) and joins the subtitle list. Esc cancels
+4. To write in the chat, sign in from inside it: Google sign-in opens a separate **Login** window; close it to go back
+
+Box-to-translate and the separate sign-in window need the desktop program (exe). Stream archives have no chat.
 
 ## Floating subtitles
 - **Full screen** (F): the current line floats over the picture. Drag it anywhere, right-click for the translation, scroll to change the size.
@@ -147,6 +160,9 @@ Environment variables: `WHISPER_MODEL` (default `large-v3-turbo`), `OLLAMA_MODEL
 | `app/pipeline.py` | Download, speech recognition, local translation |
 | `app/gemini.py` | Gemini correction and translation |
 | `app/shots.py` | On-screen text capture (RapidOCR) |
+| `app/live.py`, `app/records.py` | Live mode and stream records |
+| `app/floating.py`, `app/overlay.py` | Floating subtitles |
+| `app/words.py` | Your words |
 | `app/storage.py`, `app/settings.py` | Folders and settings |
 | `app/progress.py` | Overall progress |
 | `app/desktop.py`, `scripts/build.py` | exe window and packaging |

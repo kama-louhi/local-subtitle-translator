@@ -3,7 +3,7 @@
 const dlgHelp = $("#dlgHelp"), stage = $("#demo");
 
 const line = (id, time, ja, zh, icon = "✎") => `<div class="m-line" id="${id}"><b>${time}</b><span>${ja}<i>${zh}</i></span><em class="m-pen">${icon}</em></div>`;
-const bar = `<div class="m-bar"><u id="mBack">⟲5</u><u id="mPlay">▶</u><u id="mFwd">5⟳</u><s></s><u id="mSkip" class="pill2">⏱</u><u id="mSpeed" class="pill2">1×</u><u id="mQual" class="pill2">1080p</u><u id="mSingle" class="pill2">只播該句</u>
+const bar = `<div class="m-bar"><u id="mBack">⟲5</u><u id="mPlay">▶</u><u id="mFwd">5⟳</u><s></s><u id="mSkip" class="pill2">⏱</u><u id="mSpeed" class="pill2">1×</u><u id="mQual" class="pill2">1080p</u><u id="mSingle" class="pill2">只播該句</u><u id="mFloatBtn" class="pill2">❐</u>
   <div class="m-menu" id="mMenu"><u>4×</u><u id="m2x">2×</u><u>1×</u><u>0.5×</u><u>0.25×</u></div></div>`;
 const video = `<div class="m-video"><div class="m-cap" id="mText">ねこがいた！</div><div class="m-box" id="mBox"></div>
   <u class="m-capbtn" id="mCapBtn">⛶ 擷取畫面文字</u></div>`;
@@ -12,6 +12,17 @@ const screen = (right) => `<div class="m-left">${video}</div><div class="m-right
 const speech = `<div class="m-head"><u id="mAll" class="pill2">翻譯</u><u id="mTr" class="pill2">中 / EN</u><u id="mPick" class="pill2"><svg viewBox="0 0 24 24"><path d="M3 5.5 4.4 4l1.6 1.6L9.1 2.5 10.5 4 6 8.5 3 5.5zM3 15.5 4.4 14 6 15.6l3.1-3.1L10.5 14 6 18.5l-3-3zM13 5h8v2h-8V5zm0 10h8v2h-8v-2z"/></svg></u><u id="mLib" class="pill2"><svg viewBox="0 0 24 24"><path d="M4 6H2v14a2 2 0 0 0 2 2h14v-2H4V6zm16-4H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-8 12.5v-9l6 4.5-6 4.5z"/></svg></u><u id="mGear" class="pill2">⚙</u><u id="mNew" class="pill2 on">＋ 新增</u></div>
   <div class="m-tabs"><u id="tSpeech" class="on">語音文字</u><u id="tShot">畫面文字</u></div><div id="mList">${lines}</div>
   <div id="mShots">${line("s1", "0:06.2", "ねこがいた！", "有貓！", "⇄")}</div><div class="m-pickbar" id="mPickBar">已選 1 句<u id="mDel">刪除所選</u></div>`;
+// the live screen has a picture, a column and a bar of its own
+const liveScreen = `<div class="m-modes"><u id="mVideoTab" class="on">影片</u><u id="mLiveTab">直播</u></div>
+  <div class="m-left m-low"><div class="m-video"><div class="m-cap">こんばんは！</div><u class="m-x" id="mX">✕</u>
+  <div class="m-tools"><u id="mChatBtn" class="pill2">彈幕</u><u class="pill2">⛶ 擷取畫面文字</u></div>
+  <div class="m-chat" id="mChat"><span>かわいい！</span><span>草</span><span>こんばんは〜</span><span>待ってた！</span></div></div></div>
+  <div class="m-right m-low"><div class="m-head"><u id="mAll" class="pill2">翻譯</u><u id="mRec" class="pill2">紀錄</u></div>
+  <div class="m-input" id="mLiveUrl">直播網址</div><div class="m-row"><u class="pill2" id="mEng">本機 / Gemini</u><u id="mLiveGo" class="m-btn">開始</u></div>
+  <div class="m-row"><u class="pill2" id="mRead">假名 / 拼音 / 關</u></div>
+  <div id="mLiveList">${line("v1", "", "こんばんは", "晚安", "")}${line("v2", "", "聞こえますか", "聽得到嗎", "")}</div></div>
+  <div class="m-bar"><u id="mPlay">▶</u><u>● 直播</u><s></s><u id="mSync" class="pill2">即時畫面 / 同步畫面</u><u class="pill2">❐</u><u>⛶</u></div>`;
+const floating = `<div class="m-float" id="mFrame"><div class="m-ftools"><u>▶</u><u>譯</u><u>✕</u></div><span id="mFloat">今日はいい天気</span><i>今天天氣真好</i></div><u class="m-key" id="mKey">Ctrl+Alt+S</u>`;
 const pop = (id, title, body) => `<div class="m-pop" id="${id}"><h4>${title}</h4>${body}</div>`;
 
 const on = (sel, cls = "on") => () => stage.querySelectorAll(sel).forEach((e) => e.classList.add(cls));
@@ -47,7 +58,7 @@ const TOPICS = [
   { name: "修改字幕",
     html: screen(speech) + pop("pEdit", "修改這一句", `<div class="m-input" id="mOrig">さんぽにいこう</div><div class="m-input" id="mZh">去散步吧</div><div class="m-input">開始 4.50　結束 7.00</div><u id="mRedo" class="pill2">重新辨識（本機 / Google）</u><u id="mSave" class="m-btn">儲存</u>`),
     steps: [
-      { at: "#l2 .m-pen", say: "滑鼠移到句子上按鉛筆（點左邊的時間也可以）。", run: all(on("#l2", "hover"), on("#pEdit")) },
+      { at: "#l2 .m-pen", say: "滑鼠移到句子上按鉛筆（點左邊的時間也可以）。", before: on("#l2", "hover"), run: on("#pEdit") },
       { at: "#mRedo", say: "原文、翻譯、起訖時間都能改；也能只對這句重新辨識或重翻。", run: all(text("#mOrig", "ねこだ！"), text("#mZh", "是貓！")) },
       { at: "#mSave", say: "按「儲存」才會套用。", run: all(off("#pEdit"), text("#l2 span", "ねこだ！")) },
     ] },
@@ -72,23 +83,25 @@ const TOPICS = [
       { at: "#mWay1", say: "選一種方法：直接點句子，或指定時間範圍。", run: all(off("#pRep"), off("#mShots"), off("#tShot"), on("#tSpeech"), off("#mList", "hide"), on("#mList", "choosing")) },
       { at: "#l2 span", say: "點要換掉的那一句，確認後就取代（時間不變）。", run: all(off("#mList", "choosing"), text("#l2 span", "ねこがいた！"), on("#l2", "active")) },
     ] },
-  { name: "直播",
-    html: screen(speech) + pop("pLive", "直播", `<div class="m-input" id="mLiveUrl">直播網址</div><div><u class="pill2" id="mEng">本機 / Gemini</u> <u id="mLiveGo" class="m-btn">開始</u></div><div><u class="pill2" id="mSync">即時畫面 / 同步畫面</u></div>`),
+  { name: "直播", html: liveScreen,
     steps: [
-      { at: "#l1 span", say: "最上排切到「直播」，貼上直播或直播存檔的網址。", before: on("#pLive"), run: text("#mLiveUrl", "https://youtu.be/xxxxxxxx") },
-      { at: "#mLiveGo", say: "選本機或 Gemini，按「開始」；進行中也能換。", run: on("#mEng") },
-      { at: "#mSync", say: "「即時畫面」最新但字幕晚幾秒；「同步畫面」晚約 20 秒，字幕跟講話同時出現。", run: on("#mSync") },
-      { at: "#mPlay", say: "最下面的列：播放、即時／同步、畫質、音量、懸浮字幕、全螢幕（放大後這排仍在）。切到「影片」時直播照樣播放。", before: off("#pLive"), run: () => {} },
+      { at: "#mLiveTab", say: "最上排切到「直播」，貼上直播或直播存檔的網址。", run: all(off("#mVideoTab"), on("#mLiveTab"), text("#mLiveUrl", "https://youtu.be/xxxxxxxx")) },
+      { at: "#mLiveGo", say: "選本機或 Gemini，按「開始」；進行中也能換。", run: all(on("#mEng"), on("#mLiveList")) },
+      { at: "#mRead", say: "「假名／拼音／關」切換日文讀音。", run: on("#mRead") },
+      { at: "#v2 span", say: "右鍵看單句翻譯，「翻譯」一次全開。也能擷取畫面文字。", right: true, run: on("#v2", "zh") },
+      { at: "#mChatBtn", say: "按「彈幕」，聊天室從右邊滑出蓋在畫面上；按欄內「框選翻譯」框住留言就能翻譯。", run: all(on("#mChatBtn"), on("#mChat")) },
+      { at: "#mSync", say: "「即時畫面」最新但字幕晚幾秒；「同步畫面」晚約 20 秒，字幕跟講話同時出現。", before: all(off("#mChatBtn"), off("#mChat")), run: on("#mSync") },
+      { at: "#mPlay", say: "最下面的列：播放、即時／同步、畫質、音量、懸浮字幕、全螢幕（放大後這排仍在）。切到「影片」時直播照樣播放。", run: () => {} },
       { at: "#mPlay", say: "直播存檔（YouTube）不用先下載：直接播放，字幕邊看邊產生。可拖時間軸，點字幕跳過去。", run: () => {} },
-      { at: "#l2 span", say: "右鍵看單句翻譯，「翻譯」一次全開。也能擷取畫面文字。", right: true, run: on("#l2", "zh") },
+      { at: "#mX", say: "左上角 ✕ 關閉直播；看過的內容存在「紀錄」。", run: all(off("#mLiveList"), on("#mRec")) },
     ] },
-  { name: "懸浮字幕", html: screen(speech) + pop("pFloat", "懸浮字幕", `<div class="m-input" id="mFloat">今日はいい天気</div><u class="pill2" id="mThrough">Ctrl+Alt+S 穿透</u>`),
+  { name: "懸浮字幕", html: screen(speech) + floating,
     steps: [
-      { at: "#mPlay", say: "按「懸浮字幕」圖示：主視窗縮小，只留置頂的字幕框。", run: on("#pFloat") },
-      { at: "#mFloat", drag: true, say: "拖框的中間移動位置，拖邊框或角落調整大小。", run: () => {} },
-      { at: "#mFloat", say: "按右鍵看翻譯；滑鼠移到框上會出現播放、翻譯和關閉按鈕。", right: true, run: text("#mFloat", "今天天氣真好") },
-      { at: "#mThrough", say: "按 Ctrl+Alt+S 變成穿透字幕：只看得到字，滑鼠會穿過去。再按一次叫回框。", run: on("#mThrough") },
-      { at: "#mThrough", say: "Ctrl+Alt+T 開關翻譯，Ctrl+Alt+X 關閉。快捷鍵可以在「設定」改。", run: () => {} },
+      { at: "#mFloatBtn", say: "按「懸浮字幕」圖示：主視窗縮小，只留置頂的字幕框。", run: all(on(".m-left, .m-right, .m-bar", "away"), on("#mFrame")) },
+      { at: "#mFloat", say: "拖框的中間移動位置，拖邊框或角落調整大小。", dy: -90, run: on("#mFrame", "moved") },
+      { at: "#mFloat", say: "按右鍵看翻譯；滑鼠移到框上會出現播放、翻譯和關閉按鈕。", right: true, run: on("#mFrame", "zh") },
+      { at: "#mKey", say: "按 Ctrl+Alt+S 變成穿透字幕：只看得到字，滑鼠會穿過去。再按一次叫回框。", before: on("#mKey"), run: on("#mFrame", "through") },
+      { at: "#mKey", say: "Ctrl+Alt+T 開關翻譯，Ctrl+Alt+X 關閉。快捷鍵可以在「設定」改。", before: text("#mKey", "Ctrl+Alt+T"), run: off("#mFrame", "zh") },
       { at: "#mFloat", say: "在直播開的懸浮字幕，切到「影片」也會繼續。全螢幕時的字幕也能拖曳。", run: () => {} },
     ] },
   { name: "片庫與設定",
@@ -148,6 +161,7 @@ async function play(index) {
       cursor.classList.add("click");
       if (!(await wait(250, token))) return;
       s.run();
+      if (s.dy) cursor.style.transform = `translate(${x}px, ${y + s.dy}px)`;  // dragging it along
       if (!(await wait(2000, token))) return;
       cursor.querySelector("span").textContent = "";
     }

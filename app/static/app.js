@@ -335,7 +335,8 @@ setInterval(() => {
 function setRuby(v) {
   state.ruby = v;
   localStorage.ruby = v;
-  document.querySelectorAll("#rubyMode button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+  document.querySelectorAll("#rubyMode button, #liveRuby button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+  window.redrawLive?.();  // one choice for the video, the live stream and the floating subtitles
   // re-render keeping per-line translation toggles
   const shown = new Set([...lyrics.querySelectorAll(".line.show-zh")].map((el) => el.dataset.i));
   const keepScroll = lyrics.scrollTop;
@@ -344,7 +345,7 @@ function setRuby(v) {
   lyrics.scrollTop = keepScroll;
   setActive(findIndex(video.currentTime));
 }
-document.querySelectorAll("#rubyMode button").forEach((b) => (b.onclick = () => setRuby(b.dataset.v)));
+document.querySelectorAll("#rubyMode button, #liveRuby button").forEach((b) => (b.onclick = () => setRuby(b.dataset.v)));
 
 function setAllZh(on) {
   state.allZh = on;
@@ -444,7 +445,7 @@ async function openJob(id) {
   $("#btnCloseVideo").hidden = false;
   window.loadShots?.(id);
   $("#title").textContent = job.title || "";
-  document.title = (job.title || "") + " — " + tr("影片字幕翻譯");
+  document.title = (job.title || "") + " — Subtitle Translator";
   video.removeAttribute("src");
   video.load();
   $("#videoEmpty").hidden = false;
@@ -466,7 +467,7 @@ $("#btnCloseVideo").onclick = () => {
   bar.job = null;
   delete localStorage.lastJob;
   $("#title").textContent = "尚未開啟影片";
-  document.title = tr("影片字幕翻譯");
+  document.title = "Subtitle Translator";
   $("#videoEmpty").hidden = false;
   $("#videoEmpty").textContent = "按「＋ 新增」開始";
   $("#status").hidden = $("#btnCloseVideo").hidden = true;
@@ -997,7 +998,7 @@ $("#btnLib").onclick = async () => {
 // ------------------------------------------------------------ init
 setSingle(state.single);
 setAllZh(state.allZh);
-document.querySelectorAll("#rubyMode button").forEach((b) => b.classList.toggle("on", b.dataset.v === state.ruby));
+document.querySelectorAll("#rubyMode button, #liveRuby button").forEach((b) => b.classList.toggle("on", b.dataset.v === state.ruby));
 requestAnimationFrame(tick);
 if (localStorage.lastJob) setTimeout(() => openJob(localStorage.lastJob).catch(() => localStorage.removeItem("lastJob")));
 

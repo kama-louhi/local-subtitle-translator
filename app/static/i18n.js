@@ -13,7 +13,7 @@ const EN = {
   "請貼上直播網址。": "Paste a stream address.", "已經有一個直播在跟看中，請先停止。": "A live session is already running; stop it first.",
   "正在處理影片，等它跑完（或刪除）才能看直播。": "A video is being processed; wait for it (or delete it) before going live.",
   // main window
-  "影片字幕翻譯": "Video Subtitle Translator", "尚未開啟影片": "No video open", "按「＋ 新增」開始": "Press “＋ New” to start",
+  "尚未開啟影片": "No video open", "按「＋ 新增」開始": "Press “＋ New” to start",
   "在畫面上框出文字來辨識和翻譯": "Draw a box on the picture to read and translate text", "擷取畫面文字": "Capture text",
   "日文讀音": "Japanese readings", "假名": "Kana", "拼音": "Romaji", "關": "Off", "翻譯": "Translate",
   "顯示全部翻譯（也可以在單句上按右鍵）": "Show all translations (or right-click one line)",
@@ -58,7 +58,7 @@ const EN = {
   "畫面文字擷取": "On-screen text reader", "Gemini（需要 key）": "Gemini (needs a key)", "貼上 key": "Paste your key", "尚未設定": "Not set",
   "申請 key / 設定付費 ↗": "Get a key / billing ↗", "價格 ↗": "Pricing ↗", "儲存位置": "Storage folders", "影片與字幕": "Videos and subtitles",
   "瀏覽…": "Browse…", "一起搬移現有影片": "Move existing videos too", "模型": "Models", "系統預設": "System default",
-  "換模型位置後，缺的模型會下載過去（數 GB）。": "After changing the model folder, models missing there are downloaded into it (several GB).",
+  "「假名／拼音／關」切換日文讀音。": "Switch the Japanese readings: kana, romaji or off.", "按「彈幕」，聊天室從右邊滑出蓋在畫面上；按欄內「框選翻譯」框住留言就能翻譯。": "Press Chat: the stream chat slides over the picture. Use Box & translate in it and drag over messages.", "左上角 ✕ 關閉直播；看過的內容存在「紀錄」。": "✕ at the top left closes the stream; what you followed is kept under Records.", "假名 / 拼音 / 關": "Kana / Romaji / Off", "● 直播": "● Live", "晚安": "Good evening", "聽得到嗎": "Can you hear me?", "彈幕": "Chat", "在畫面上疊出聊天室彈幕": "Lay the stream chat over the picture", "框選翻譯": "Box & translate", "在彈幕上框出文字來翻譯": "Drag a box over chat messages to translate them", "收起彈幕": "Hide chat", "聊天室彈幕": "Stream chat", "彈幕已定格，拖曳框住要翻譯的部分（Esc 取消）": "Chat held still: drag over what to translate (Esc cancels)", "翻譯中…": "Translating…", "框選翻譯彈幕只有桌面程式可以用。": "Translating boxed chat works only in the desktop program.", "換模型位置後，缺的模型會下載過去（數 GB）。": "After changing the model folder, models missing there are downloaded into it (several GB).",
   "測試 key 中…": "Testing key…", "儲存中…": "Saving…", "搬移影片中…": "Moving videos…", "切換資料夾中…": "Switching folder…", "預設：": "Default: ",
   "還沒有任何影片": "No videos yet", "關閉": "Close",
   // messages from the program
@@ -125,7 +125,6 @@ const EN = {
 const PATTERNS = [
   [/^［原生字幕］([\s\S]*)$/, (m) => "[Uploaded subs] " + m[1]],
   [/^［CC 太亂，改用辨識］([\s\S]*)$/, (m) => "[Messy CC, used speech] " + m[1]],
-  [/^([\s\S]*) — 影片字幕翻譯$/, (m) => m[1] + " — Video Subtitle Translator"],
   [/^已選 (\d+) 句$/, (m) => `${m[1]} selected`],
   [/^有 (\d+) 句沒有翻譯$/, (m) => `${m[1]} line(s) have no translation`],
   [/^(錯誤：)?Ollama 讀不到翻譯模型（模型在 (.+?)）。.*$/, (m) => `${m[1] ? "Error: " : ""}Ollama cannot read the translation model (it is in ${m[2]}). Quit Ollama and reopen this app.`],
@@ -183,7 +182,7 @@ function tr(text) {
 if (UI_LANG === "en") {
   document.documentElement.lang = "en";
   // the user's own content: subtitles, translations, captured text, video titles, text boxes
-  const OWN = ".line .orig, .line .zh:not(.pending), .libItem .t, #wordList li > :is(b, span, em), #recList li > b, #recText, textarea";
+  const OWN = ".line .orig, .line .zh:not(.pending), #chatResult.done, .libItem .t, #wordList li > :is(b, span, em), #recList li > b, #recText, textarea";
   const own = (el) => el && el.closest(OWN);
   const ATTRS = ["title", "placeholder", "aria-label"];
   const fix = (node) => {

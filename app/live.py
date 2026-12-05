@@ -952,6 +952,18 @@ class Session:
             clip.unlink(missing_ok=True)
         if r.returncode != 0 or not png.exists():
             raise RuntimeError("擷取畫面失敗，請再試一次。")
+        return self._hold(name, png)
+
+    def keep(self, picture):
+        """Hold on to a picture taken some other way (of the chat), to be boxed like a captured frame -> its id."""
+        if not self.folder:
+            self.folder = tempfile.TemporaryDirectory(prefix="ytt-live-")
+        name = f"{time.time_ns():x}"
+        png = Path(self.folder.name) / f"{name}.png"
+        picture.save(png)
+        return self._hold(name, png)
+
+    def _hold(self, name, png):
         self.frames[name] = png
         while len(self.frames) > FRAMES:
             self.frames.pop(next(iter(self.frames))).unlink(missing_ok=True)
@@ -969,6 +981,19 @@ class Session:
                            capture_output=True, timeout=40)
         if r.returncode != 0 or not crop.exists():
             raise RuntimeError("框得太小了，請框大一點。")
+        when = max(0.01, self.times.get(frame) or 0) if self.archive else None
+        return self.read_picture(crop, when)
+
+    def _read_words(self, one):
+        """The local translation of words read from a picture, or ""."""
+        name = "Japanese" if re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", one) else "English"
+        if self.target == "en" and name == "English":
+            return one
+        zh = textfx.laugh(one, self.target) or (self.translator and P._translate_one(self.translator, name, one, self.target))
+        return P.finish(one, zh, self.target) if zh else ""
+
+    def read_picture(self, crop, when=None):
+        """Read and translate the words in a picture (which is then removed); the result joins the subtitle list."""
         zh = ""
         try:
             use = (self.engine == "gemini" or S.get("ocr_engine") == "gemini") and S.get("gemini_key")
@@ -983,20 +1008,16 @@ class Session:
                 text = C.ocr_local(crop)
                 if not text:
                     raise RuntimeError("框起來的地方認不出文字，可以框大一點，或改用 Google Gemini。")
-                one = " ".join(text.split())
                 try:
-                    name = "Japanese" if re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", one) else "English"
-                    if self.target == "en" and name == "English":
-                        zh = text
-                    else:
-                        zh = textfx.laugh(one, self.target) or (
-                            self.translator and P._translate_one(self.translator, name, one, self.target))
-                        zh = P.finish(one, zh, self.target) if zh else ""
+                    zh = self._read_words(" ".join(text.split()))
+                    rows = [r.strip() for r in text.splitlines() if r.strip()]
+                    if not zh and len(rows) > 1:  # several chat messages at once can be too much: one row at a time
+                        done = [self._read_words(r) for r in rows]
+                        zh = chr(10).join(d or r for d, r in zip(done, rows)) if any(done) else ""
                 except Exception:  # noqa: BLE001  keep the recognized text even if translation fails
                     traceback.print_exc()
         finally:
             crop.unlink(missing_ok=True)
-        when = max(0.01, self.times.get(frame) or 0) if self.archive else None
         line = C.annotate({"text": text, "zh": zh, "shot": True, "pending": False, "at": time.time(), "when": when, "length": 4})
         self._add(line)
         return line

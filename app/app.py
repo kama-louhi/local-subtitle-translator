@@ -571,6 +571,15 @@ def _live(work):
         raise HTTPException(502, f"直播畫面讀取失敗（{type(e).__name__}），請再試一次。")
 
 
+@app.post("/api/live/chat/frame")
+def live_chat_frame(x: float = Form(...), y: float = Form(...), w: float = Form(...), h: float = Form(...)):
+    """A still of the chat panel, taken from our own window (only the desktop program can look at it). The chat keeps
+    moving; the words are boxed on this still, which then counts as a captured frame."""
+    if not floating.host:
+        raise HTTPException(400, "框選翻譯彈幕只有桌面程式可以用。")
+    return {"id": _live(lambda session: session.keep(floating.host.grab((x, y, w, h))))}
+
+
 @app.get("/api/live/video")
 def live_video(token: str, sync: int = 1, height: int = 0):
     return StreamingResponse(_live(lambda s: s.play(token, bool(sync), height)), media_type="video/mp4",

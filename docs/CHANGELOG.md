@@ -1,5 +1,17 @@
 # 版本紀錄 / Changelog
 
+## 1.1.3（2026-12-05）
+- 直播字幕上方新增「假名／拼音／關」，不用切回影片模式
+  *The reading switch (kana / romaji / off) is now on the live screen too*
+- 直播畫面右上新增「彈幕」：YouTube 聊天室半透明滑出蓋在畫面上；桌面程式可按「框選翻譯」，彈幕定格後框住留言翻譯
+  *New Chat button on the live screen: YouTube's chat slides in over the picture; in the desktop program, box messages to translate them*
+- 操作手冊的直播、懸浮字幕動畫改成對應的畫面，修正游標指錯位置
+  *The manual's live and floating subtitle animations now show the right screens and point at the right things*
+- 視窗名稱改為英文「Subtitle Translator」，登入視窗叫「Login」
+  *Window names are now in English: Subtitle Translator, and Login for the sign-in window*
+- 聊天室的 Google 登入改在獨立視窗開啟，關掉就回到程式（原本整個畫面跳走、沒有返回）
+  *Google sign-in from the chat opens in its own window; close it to come back (before, the whole window left with no way back)*
+
 ## 1.1.2（2026-12-05）
 - 修正翻譯途中 Ollama 停掉時，剩下的句子留空卻標成「完成」：現在會先重新啟動 Ollama，不行就停在錯誤並可「重試」接續
   *Fixed lines left empty, with the video marked done, when Ollama stopped mid-translation: it is restarted, else the job stops with Retry*

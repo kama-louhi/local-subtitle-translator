@@ -9,12 +9,14 @@ import threading
 import time
 import traceback
 import urllib.request
+import webbrowser
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import paths
 
 LOG = paths.HOME / "data" / "app.log"
-TITLE = "影片字幕翻譯"
+TITLE = "Subtitle Translator"
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 
 
@@ -118,6 +120,85 @@ class FloatingWindow:
         if self.overlay:
             self.overlay.rekey()
 
+    def grab(self, box):
+        """The part `box` (x, y, width, height as shares of the page) of our own window, as the screen shows it.
+        The chat of a stream is YouTube's own page inside ours: its words can only be read this way."""
+        import ctypes
+        from ctypes import wintypes
+        from PIL import ImageGrab
+
+        window = int(self.main.native.Handle.ToInt64())
+        inside, corner = wintypes.RECT(), wintypes.POINT(0, 0)
+        user = ctypes.windll.user32
+        if not (user.GetClientRect(wintypes.HWND(window), ctypes.byref(inside))
+                and user.ClientToScreen(wintypes.HWND(window), ctypes.byref(corner))):
+            raise RuntimeError("擷取畫面失敗，請再試一次。")
+        x, y, w, h = (max(0.0, min(1.0, v)) for v in box)
+        left, top = corner.x + round(x * inside.right), corner.y + round(y * inside.bottom)
+        right = left + round(min(w, 1 - x) * inside.right)
+        bottom = top + round(min(h, 1 - y) * inside.bottom)
+        if right - left < 8 or bottom - top < 8:
+            raise RuntimeError("框得太小了，請框大一點。")
+        return ImageGrab.grab((left, top, right, bottom), all_screens=True)
+
+
+class Outings:
+    """The main window has no back button, so it never leaves the app. Signing in to YouTube (asked for by the
+    stream's chat) gets a window of its own, and closing that one is the way back; other pages open in the browser."""
+
+    def __init__(self, main, home):
+        self.main, self.home, self.window, self.hooked = main, home, None, False
+        main.events.loaded += self.hook
+        main.events.closed += self.close
+
+    def hook(self):
+        if not self.hooked:
+            self.hooked = True
+            self.main.native.webview.NavigationStarting += self.leaving  # the only moment it can still be stopped
+
+    def leaving(self, _sender, args):
+        address = str(args.Uri)
+        if address.startswith(("http://", "https://")) and not address.startswith(self.home):
+            args.Cancel = True
+            threading.Thread(target=self.go, args=(address,), daemon=True).start()  # not from inside the window's event
+
+    def go(self, address):
+        try:
+            where = urlsplit(address)
+            if where.hostname == "accounts.google.com" or where.path.startswith("/signin"):
+                self.sign_in(address)
+            else:
+                webbrowser.open(address)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+
+    def sign_in(self, address):
+        import webview
+
+        if self.window:
+            self.window.restore()
+            return
+        window = self.window = webview.create_window("Login", address, width=520, height=720)
+
+        def arrived():
+            where = urlsplit(window.get_current_url() or "")
+            if (where.hostname or "").endswith("youtube.com") and not where.path.startswith("/signin"):
+                window.destroy()  # signed in and sent back to YouTube: done here
+
+        def closed():
+            self.window = None
+            try:
+                self.main.evaluate_js("window.chatSignedIn && window.chatSignedIn()")
+            except Exception:  # noqa: BLE001  the main window is already going away
+                traceback.print_exc()
+
+        window.events.loaded += arrived
+        window.events.closed += closed
+
+    def close(self):
+        if self.window:
+            self.window.destroy()
+
 
 def selftest():
     """Check that everything needed for processing was packaged. Results go to data/app.log."""
@@ -202,6 +283,7 @@ def main():
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
         main_window = webview.create_window(TITLE, url, width=1400, height=860, min_size=(900, 600),
                                             background_color="#000000", text_select=True)
+        Outings(main_window, url)
         if "app" in sys.modules:  # we serve the page ourselves (not a copy that was already running)
             import floating
 

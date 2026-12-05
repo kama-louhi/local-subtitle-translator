@@ -344,8 +344,21 @@
   let shownLine = null;
   window.liveLine = () => shownLine;  // for the floating subtitles
 
+  window.liveAdded = async (id) => {  // something was read off the chat panel: show it with its translation
+    opened.add(id);
+    await poll();
+    list.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
+  };
+
+  window.redrawLive = () => {  // the reading switch was changed
+    const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+    draw();
+    if (atEnd) list.scrollTop = list.scrollHeight;
+  };
+
   function draw() {
     const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+    $("#liveRuby").hidden = !hasReadings(status.lines);  // only there is Japanese to annotate
     let visible = status.lines;
     if (running && view === "sync" && token) {  // show each line when the held-back picture gets to it
       const at = pictureTime();
@@ -508,6 +521,7 @@
     if (s.warning && s.warning !== warned) toast(s.warning);
     warned = s.warning || "";
     showEngine();
+    window.liveChat?.(running && !s.archive ? s.video : "");  // YouTube offers its chat box for running streams
     showQualities();
     showTime();
     if (!$("#live").hidden || token || videoId) showPicture();
