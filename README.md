@@ -1,4 +1,4 @@
-# YT 字幕本機翻譯
+# 影片字幕本機翻譯
 
 **中文** | [English](README.en.md)
 

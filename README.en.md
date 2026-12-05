@@ -1,4 +1,4 @@
-# YouTube Local Subtitle Translator
+# Local Video Subtitle Translator
 
 [中文](README.md) | **English**
 
