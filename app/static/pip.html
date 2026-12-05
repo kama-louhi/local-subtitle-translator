@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>子母畫面</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff; font: 13px "Segoe UI", "Microsoft JhengHei", sans-serif; user-select: none; }
+  video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+  #drag { position: fixed; inset: 0; cursor: move; }
+  #ui { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .2s; background: linear-gradient(#0008, #0000 30%, #0000 65%, #000a); }
+  body.near #ui { opacity: 1; }
+  button { pointer-events: auto; position: absolute; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: #0008; color: #fff; font: inherit; cursor: pointer; }
+  body:not(.near) button, body:not(.near) #grip { pointer-events: none; }
+  button:hover { background: #000d; }
+  button[hidden] { display: none; }
+  svg { width: 20px; height: 20px; fill: currentColor; }
+  #close { top: 8px; right: 8px; }
+  #play { left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px; }
+  #back, #fwd { top: 50%; margin-top: -17px; font-size: 12px; }
+  #back { left: calc(50% - 78px); } #fwd { left: calc(50% + 44px); }
+  #mute { right: 26px; bottom: 8px; }
+  #mute.off { opacity: .45; }
+  #live { position: absolute; left: 12px; bottom: 15px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+  #live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #f03; }
+  #live[hidden] { display: none; }
+  #cc { right: 66px; bottom: 8px; font-weight: 700; }
+  #cc:not(.on) { opacity: .45; }
+  #sub { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); width: max-content; max-width: 94%; box-sizing: border-box; padding: 3px 12px 5px;
+    background: #000b; border-radius: 10px; text-align: center; line-height: 1.45; pointer-events: none; transition: bottom .2s;
+    font-size: calc(clamp(13px, 3.6vw, 40px) * var(--size, 1)); }
+  body.near #sub { bottom: 48px; }
+  #sub[hidden], #sub .zh[hidden] { display: none; }
+  #sub .zh { font-size: .82em; color: #ffe9a8; }
+  #sub.long { font-size: calc(clamp(12px, 3vw, 34px) * var(--size, 1)); }
+  /* at most so much of the picture: of a very long line, its end */
+  #sub .orig, #sub .zh { display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-end; max-height: 4.4em; overflow: hidden; }
+  #sub .orig { display: block; max-height: 34vh; overflow: hidden; }
+  #sub .zh { display: block; max-height: 26vh; }
+  #sub ruby { ruby-position: over; }
+  #sub rt { font-size: .48em; opacity: .85; }
+  #grip { pointer-events: auto; position: absolute; right: 0; bottom: 0; width: 20px; height: 20px; cursor: nwse-resize; touch-action: none;
+    background: linear-gradient(135deg, #0000 50%, #fff9 50% 58%, #0000 58% 70%, #fff9 70% 78%, #0000 78%); }
+</style>
+<video id="v" autoplay muted playsinline></video>
+<div id="drag" class="pywebview-drag-region"></div>
+<div id="sub" hidden><div class="orig"></div><div class="zh" hidden></div></div>
+<div id="ui">
+  <button id="close" title="關閉子母畫面">✕</button>
+  <button id="back" title="回放" hidden>⟲5</button>
+  <button id="play" title="播放 / 暫停"><svg viewBox="0 0 24 24"><path id="playPath" d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg></button>
+  <button id="fwd" title="快進" hidden>5⟳</button>
+  <span id="live" hidden>LIVE</span>
+  <button id="cc" title="字幕（按右鍵看中文）">字</button>
+  <button id="mute" title="靜音"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button>
+  <div id="grip"></div>
+</div>
+<script src="/static/i18n.js"></script>
+<script src="/static/pip.js"></script>

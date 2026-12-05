@@ -3,7 +3,7 @@
 const dlgHelp = $("#dlgHelp"), stage = $("#demo");
 
 const line = (id, time, ja, zh, icon = "✎") => `<div class="m-line" id="${id}"><b>${time}</b><span>${ja}<i>${zh}</i></span><em class="m-pen">${icon}</em></div>`;
-const bar = `<div class="m-bar"><u id="mBack">⟲5</u><u id="mPlay">▶</u><u id="mFwd">5⟳</u><s></s><u id="mSkip" class="pill2">⏱</u><u id="mSpeed" class="pill2">1×</u><u id="mQual" class="pill2">1080p</u><u id="mSingle" class="pill2">只播該句</u><u id="mFloatBtn" class="pill2">❐</u>
+const bar = `<div class="m-bar"><u id="mBack">⟲5</u><u id="mPlay">▶</u><u id="mFwd">5⟳</u><s></s><u id="mSkip" class="pill2">⏱</u><u id="mSpeed" class="pill2">1×</u><u id="mQual" class="pill2">1080p</u><u id="mSingle" class="pill2">只播該句</u><u class="pill2">❐</u><u id="mFloatBtn" class="pill2">▤</u>
   <div class="m-menu" id="mMenu"><u>4×</u><u id="m2x">2×</u><u>1×</u><u>0.5×</u><u>0.25×</u></div></div>`;
 const video = `<div class="m-video"><div class="m-cap" id="mText">ねこがいた！</div><div class="m-box" id="mBox"></div>
   <u class="m-capbtn" id="mCapBtn">⛶ 擷取畫面文字</u></div>`;
@@ -91,13 +91,13 @@ const TOPICS = [
       { at: "#v2 span", say: "右鍵看單句翻譯，「翻譯」一次全開。也能擷取畫面文字。", right: true, run: on("#v2", "zh") },
       { at: "#mChatBtn", say: "按「彈幕」，聊天室從右邊滑出蓋在畫面上；按欄內「框選翻譯」框住留言就能翻譯。", run: all(on("#mChatBtn"), on("#mChat")) },
       { at: "#mSync", say: "「即時畫面」最新但字幕晚幾秒；「同步畫面」晚約 15～30 秒，翻譯跟講話同時出現。", before: all(off("#mChatBtn"), off("#mChat")), run: on("#mSync") },
-      { at: "#mPlay", say: "滑鼠移到下方，控制列才出現：播放、即時／同步、畫質、音量、懸浮字幕、全螢幕。切到「影片」時直播照樣播放。", run: () => {} },
+      { at: "#mPlay", say: "滑鼠移到下方，控制列才出現：播放、即時／同步、畫質、音量、子母畫面、懸浮字幕、全螢幕。中間的分隔線可以左右拖。", run: () => {} },
       { at: "#mPlay", say: "直播存檔（YouTube）不用先下載：直接播放，字幕邊看邊產生。可拖時間軸，點字幕跳過去。", run: () => {} },
       { at: "#mX", say: "左上角 ✕ 關閉直播；看過的內容存在「紀錄」。", run: all(off("#mLiveList"), on("#mRec")) },
     ] },
   { name: "懸浮字幕", html: screen(speech) + floating,
     steps: [
-      { at: "#mFloatBtn", say: "按「懸浮字幕」圖示：多一個置頂的字幕框，主視窗維持原樣。", run: on("#mFrame") },
+      { at: "#mFloatBtn", say: "按「懸浮字幕」圖示（字幕框）：多一個置頂的字幕框，主視窗維持原樣。", run: on("#mFrame") },
       { at: "#mFloat", say: "拖框的中間移動位置，拖邊框或角落調整大小。", dy: -90, run: on("#mFrame", "moved") },
       { at: "#mFloat", say: "按右鍵看翻譯；滑鼠移到框上會出現翻譯和關閉按鈕。", right: true, run: on("#mFrame", "zh") },
       { at: "#mKey", say: "按 Ctrl+Alt+S 變成穿透字幕：只看得到字，滑鼠會穿過去。再按一次叫回框。", before: on("#mKey"), run: on("#mFrame", "through") },

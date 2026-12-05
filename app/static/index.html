@@ -41,7 +41,7 @@
 <div id="live" hidden>
   <section id="liveLeft">
     <iframe id="liveFrame" title="直播畫面" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" hidden></iframe>
-    <video id="liveVideo" playsinline disablepictureinpicture hidden></video>
+    <video id="liveVideo" playsinline hidden></video>
     <button type="button" id="liveClose" class="closeMedia" title="關閉直播" hidden>✕</button>
     <div id="liveEmpty">貼上直播或直播存檔網址，按「開始」</div>
     <div id="liveTools">
@@ -93,6 +93,7 @@
     <div id="liveList"></div>
   </section>
   <div id="barHot" class="barhot" aria-hidden="true"></div>
+  <div id="liveSplit" title="左右拖曳調整比例，點兩下回到一半" aria-hidden="true"></div>
   <div id="liveControls">
     <div id="liveSeek"><div id="liveHeard"></div><div id="liveFill"></div><div id="liveKnob"></div></div>
     <div id="liveRow">
@@ -112,7 +113,8 @@
         <select id="liveQual" title="畫質"><option value="0">畫質：自動</option></select>
         <button type="button" id="liveMute" class="ic" title="靜音"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button>
         <input type="range" id="liveVol" min="0" max="1" step="0.01" title="音量">
-        <button type="button" class="ic btnFloat" title="懸浮字幕：只留字幕浮在畫面上"><svg viewBox="0 0 24 24"><path d="M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z"/></svg></button>
+        <button type="button" class="ic btnPip" title="子母畫面：畫面縮成浮在最上層的小視窗"><svg viewBox="0 0 24 24"><path d="M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z"/></svg></button>
+        <button type="button" class="ic btnFloat" title="懸浮字幕：只留字幕浮在畫面上"><svg viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z"/></svg></button>
         <button type="button" id="liveFull" class="ic" title="全螢幕"><svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg></button>
       </div>
     </div>
@@ -238,7 +240,8 @@
             <svg viewBox="0 0 24 24"><path id="volPath" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
           </button>
           <input id="vol" type="range" min="0" max="1" step="0.05" value="1">
-          <button class="ic btnFloat" title="懸浮字幕：只留字幕浮在畫面上"><svg viewBox="0 0 24 24"><path d="M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z"/></svg></button>
+          <button type="button" class="ic btnPip" title="子母畫面：畫面縮成浮在最上層的小視窗"><svg viewBox="0 0 24 24"><path d="M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z"/></svg></button>
+          <button class="ic btnFloat" title="懸浮字幕：只留字幕浮在畫面上"><svg viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z"/></svg></button>
           <button id="btnFull" class="ic" title="全螢幕">
             <svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
           </button>
@@ -424,6 +427,7 @@
 <script src="/static/shots.js"></script>
 <script src="/static/help.js"></script>
 <script src="/static/chat.js"></script>
+<script src="/static/pipwin.js"></script>
 <script src="/static/live.js"></script>
 <script src="/static/float.js"></script>
 <script src="/static/words.js"></script>

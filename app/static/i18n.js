@@ -124,6 +124,21 @@ const EN = {
 
 EN["YouTube 暫時擋下了這個網路的讀取（要求確認不是機器人）。請隔一陣子再試；有開 VPN 先關掉。"] = "YouTube is refusing this connection for now (it asks to confirm you are not a bot). Try again later; turn off any VPN.";
 
+EN["子母畫面：畫面縮成浮在最上層的小視窗"] = "Picture in picture: the picture in a small window that stays on top";
+EN["左右拖曳調整比例，點兩下回到一半"] = "Drag to share the width differently; double-click for half and half";
+EN["子母畫面開不起來。"] = "Picture in picture could not be opened.";
+EN["直播存檔用的是 YouTube 播放器，不能開子母畫面。"] = "Stream archives use YouTube's player, which cannot do picture in picture.";
+EN["現在沒有可以縮小的畫面。"] = "There is no picture to shrink right now.";
+EN["準備畫面中…"] = "Preparing the picture…";
+EN["畫面準備好了，再按一次子母畫面。"] = "The picture is ready: press picture in picture once more.";
+EN["滑鼠移到下方，控制列才出現：播放、即時／同步、畫質、音量、子母畫面、懸浮字幕、全螢幕。中間的分隔線可以左右拖。"] = "Move the mouse to the bottom and the bar appears: play, live or synchronized, quality, volume, picture in picture, floating subtitles, full screen. The divider can be dragged.";
+EN["按「懸浮字幕」圖示（字幕框）：多一個置頂的字幕框，主視窗維持原樣。"] = "Press the Floating subtitles icon (a subtitle box): a box that stays on top appears; the main window stays as it is.";
+
+EN["子母畫面"] = "Picture in picture";
+EN["關閉子母畫面"] = "Close picture in picture";
+
+EN["字幕（按右鍵看中文）"] = "Subtitles (right-click for the translation)";
+
 const PATTERNS = [
   [/^延遲 (\d+) 秒$/, (m) => `${m[1]} s behind`],
   [/^［原生字幕］([\s\S]*)$/, (m) => "[Uploaded subs] " + m[1]],

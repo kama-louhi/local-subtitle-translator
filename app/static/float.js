@@ -7,14 +7,18 @@
   /** Whose subtitles to show. Floating ones that were opened on the live screen stay with the stream. */
   const fromLive = () => (floating?.live && window.liveControl.running()) || inLive();
   /** The line being spoken: {html, zh, roma} or null. */
-  function current() {
-    const l = fromLive() ? window.liveLine?.() : state.segs[findIndex(video.currentTime)];
+  function lineOf(live) {
+    const l = live ? window.liveLine?.() : state.segs[findIndex(video.currentTime)];
     if (!l) return null;
     // a live line may have no translation yet (or at all): say so, or asking for it would seem to do nothing
-    const zh = l.zh || (fromLive() ? tr(l.pending ? "（翻譯中…）" : "（這句沒有翻譯）") : "");
+    const zh = l.zh || (live ? tr(l.pending ? "（翻譯中…）" : "（這句沒有翻譯）") : "");
     return { html: origHTML(l), zh, roma: state.ruby === "roma" };
   }
-  const wantsZh = () => (fromLive() ? localStorage.liveAllZh === "1" : state.allZh);
+  const zhWanted = (live) => (live ? localStorage.liveAllZh === "1" : state.allZh);
+  const current = () => lineOf(fromLive());
+  const wantsZh = () => zhWanted(fromLive());
+  /** For the small picture window, which can show the line over its picture while no floating subtitles are open. */
+  window.subtitlesFor = (live) => ({ line: lineOf(live), zh: !!zhWanted(live), floating: !!floating });
   const playing = () => (fromLive() ? true : !video.paused);
 
   function paint(el, line, show) {
@@ -139,8 +143,8 @@
     const pause = v.pause.bind(v);
     v.pause = () => { asked = Date.now(); pause(); };
     v.addEventListener("pause", () => {
-      if (!floating || !v.muted || v.ended || Date.now() - asked < 500) return;
-      setTimeout(() => { if (floating && document.hidden && v.paused && v.getAttribute("src") && Date.now() - asked > 900) v.play().catch(() => {}); }, 400);
+      if (!(floating || document.pictureInPictureElement || window.pipWindow?.source()) || !v.muted || v.ended || Date.now() - asked < 500) return;
+      setTimeout(() => { if ((floating || document.pictureInPictureElement || window.pipWindow?.source()) && document.hidden && v.paused && v.getAttribute("src") && Date.now() - asked > 900) v.play().catch(() => {}); }, 400);
     });
   }
 

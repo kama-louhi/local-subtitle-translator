@@ -1,5 +1,21 @@
 # 版本紀錄 / Changelog
 
+## 1.1.6（2026-12-05）
+- 新增「子母畫面」按鈕；懸浮字幕換成字幕框圖示
+  *A picture-in-picture button; floating subtitles got a subtitle icon of their own*
+- 直播的子母畫面只顯示 LIVE，沒有進度條拖動和快轉倒退
+  *Live picture in picture just says LIVE: no timeline to drag, no skip buttons*
+- 桌面程式的子母畫面改用自己的無邊框置頂小視窗，上面不再顯示網址
+  *In the desktop program picture in picture is a frameless window of the app's own, with no address on it*
+- 子母畫面可以開字幕：按「字」顯示，右鍵看中文，滾輪調大小
+  *Subtitles in the small window: the 字 button, right-click for the translation, scroll for the size*
+- 子母畫面記住位置和大小；畫質配合視窗大小以少占資源；長字幕自動縮小、安靜時自動收起
+  *The small window remembers its place and size, sends no more picture than it shows, shrinks long lines and takes old ones off*
+- 直播畫面和字幕中間的分隔線可以左右拖，調整比例
+  *The divider between the live picture and the subtitles can be dragged*
+- 滑鼠移到字幕那邊的下方，控制列也會出現
+  *The live bar also appears when the mouse goes to the bottom of the subtitle side*
+
 ## 1.1.5（2026-12-05）
 - Twitch 直播也有「彈幕」（Twitch 官方聊天室）
   *Twitch streams have the chat too (Twitch's own chat box)*

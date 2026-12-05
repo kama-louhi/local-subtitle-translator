@@ -96,7 +96,7 @@ Switch to **Live** in the top bar, paste the address of a running stream and pre
 
 | Control | What it does |
 |---|---|
-| Bar underneath | Appears when the mouse moves to the bottom of the picture (stays while paused); the subtitles and chat move up with it: play / pause, live / synced, quality, volume, floating subtitles, full screen. The stream keeps playing when you switch to Video |
+| Bar underneath | Appears when the mouse moves to the bottom of the window, over the picture or the subtitles (stays while paused); the subtitles and chat move up with it: play / pause, live / synced, quality, volume, picture in picture, floating subtitles, full screen. The divider between picture and subtitles can be dragged (double-click: half and half). The stream keeps playing when you switch to Video |
 | Stream archives | Paste a YouTube archive address (a stream that has only just ended works too); nothing is downloaded first. Subtitles appear about a minute and a half ahead of where you watch. Drag the timeline or click a line to jump |
 | 本機 (Local) / Gemini | Translation engine; can be switched while following. With Gemini, Gemini listens again, corrects and translates (API key needed; a free key allows few requests a day and runs out quickly on a stream) |
 | Local translation | Shown with Gemini (off by default): Gemini only listens and corrects the original; this computer translates |
@@ -120,6 +120,7 @@ Switch to **Live** in the top bar, paste the address of a running stream and pre
 Box-to-translate and the separate sign-in window need the desktop program (exe). Stream archives have no chat.
 
 ## Floating subtitles
+- **Picture in picture**: the icon with a small box inside a big one puts the picture in a small window that stays on top (not for stream archives). In the desktop program it is a window of the app's own, without frame or address: drag the picture to move it and the bottom-right corner to resize; buttons appear under the mouse; a stream just says LIVE, a video can skip back and forward. The sound stays with the main window. While no floating subtitles are open, a 字 button shows the line over the picture: right-click for the translation, scroll for the size; a line nobody follows up goes away after a while. The window remembers where it was and how large. The subtitle-box icon next to it opens floating subtitles.
 - **Full screen** (F): the current line sits at the bottom of the picture. Right-click for the translation, scroll to change the size. While the floating window is open, no second copy is shown.
 - **Subtitles only**: press the floating subtitles icon and a subtitle frame stays on top of everything. The main window stays as it is; minimize it yourself to listen while doing something else.
   - Drag the middle to move it, a side or corner to resize; hover for translation and close. Right-click also toggles the translation.

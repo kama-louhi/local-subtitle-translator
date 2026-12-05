@@ -84,12 +84,93 @@ def start_server():
     raise RuntimeError("本機伺服器啟動失敗")
 
 
+PLACE = paths.HOME / "data" / "pipwindow.json"  # where the small picture window was left, and how wide
+
+
+def saved_place(screens):
+    """-> {x, y, width} of the small window as it was last left, without x / y if that spot is on no screen now."""
+    try:
+        place = {k: int(v) for k, v in json.loads(PLACE.read_text(encoding="utf-8")).items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+    x, y, width = place.get("x"), place.get("y"), place.get("width", 480)
+    if x is None or y is None or not any(s.x - width // 2 <= x <= s.x + s.width - width // 2
+                                         and s.y <= y <= s.y + s.height - 60 for s in screens):
+        place.pop("x", None)
+        place.pop("y", None)
+    return place
+
+
+def save_place(place):
+    try:
+        PLACE.parent.mkdir(parents=True, exist_ok=True)
+        PLACE.write_text(json.dumps(place), encoding="utf-8")
+    except OSError:
+        traceback.print_exc()
+
+
 class FloatingWindow:
     """The floating subtitles (see overlay.py). Opening and closing them leaves the main window as it is."""
 
-    def __init__(self, main):
-        self.main, self.overlay = main, None
+    def __init__(self, main, home):
+        self.main, self.home, self.overlay, self.small = main, home, None, None
         main.events.closed += self.close
+        main.events.closed += self.close_video
+
+    def open_video(self, width, height):
+        """A window without frame or title, on top, for the picture alone."""
+        import webview
+
+        import floating
+
+        self.close_video()
+        window = None
+        place = saved_place(webview.screens)
+        if place.get("width"):
+            wide = max(260, min(place["width"], 1600))
+            width, height = wide, max(100, round(wide * height / width))
+        spot = {k: place[k] for k in ("x", "y") if k in place}
+        self.place = {**spot, "width": width}
+
+        class Asks:  # what the page in it may ask of its window
+            def close(_):
+                window.destroy()
+
+            def resize(_, w, h):
+                window.resize(max(260, min(int(w), 1600)), max(100, min(int(h), 1600)))
+
+        window = self.small = webview.create_window("子母畫面", self.home + "/static/pip.html", js_api=Asks(), width=width,
+                                                    height=height, min_size=(260, 100), frameless=True, easy_drag=False,
+                                                    on_top=True, background_color="#000000", **spot)
+
+        def moved(x, y):
+            if x > -30000 and y > -30000:  # not the far-away spot of a minimized window
+                self.place.update(x=int(x), y=int(y))
+
+        def resized(w, _h):
+            if w >= 260:
+                self.place["width"] = int(w)
+
+        window.events.moved += moved
+        window.events.resized += resized
+
+        def closed():
+            if self.small is window:
+                self.small = None
+                save_place(self.place)
+                floating.video_closed()
+
+        window.events.closed += closed
+        window.events.shown += lambda: window.resize(width, height)  # without a frame it starts out a little small
+
+    def close_video(self):
+        import floating
+
+        window, self.small = self.small, None
+        if window:
+            save_place(self.place)
+            floating.video_closed()
+            window.destroy()
 
     def open(self):
         import floating
@@ -308,7 +389,7 @@ def main():
         if "app" in sys.modules:  # we serve the page ourselves (not a copy that was already running)
             import floating
 
-            floating.host = FloatingWindow(main_window)
+            floating.host = FloatingWindow(main_window, url)
         # not private: display preferences and playback positions survive restarts
         webview.start(private_mode=False, storage_path=str(paths.HOME / "data" / "webview"))
     except Exception:  # noqa: BLE001

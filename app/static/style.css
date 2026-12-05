@@ -470,7 +470,7 @@ dialog .note:empty { display: none; }
 @media (max-width: 560px) { #formWord { grid-template-columns: 1fr; } }
 #liveDot { position: absolute; top: 9px; right: 12px; width: 7px; height: 7px; border-radius: 50%; background: #f03; }
 #app, #live { height: calc(100vh - 38px); }
-#live { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+#live { --left: clamp(300px, var(--split, 50%), calc(100% - 340px)); position: relative; display: grid; grid-template-columns: var(--left) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); overflow: hidden; }
 #liveLeft { position: relative; display: flex; align-items: center; justify-content: center; background: #000; min-width: 0; min-height: 0; overflow: hidden; }
 #liveFrame { width: 100%; height: 100%; border: 0; }
 #liveEmpty { color: #777; font-size: 15px; padding: 20px; text-align: center; }
@@ -556,13 +556,25 @@ body.floatpage { margin: 0; height: 100vh; display: flex; align-items: center; j
 #liveBar .liveLag { padding: 8px 0; color: #fff; font-weight: 600; }
 #liveRow .liveLag { font-size: 13px; color: #aaa; margin-left: 4px; }
 #liveState.err { color: #ff7b7b; margin-left: 0; flex: 1 1 100%; }
-/* hidden until the mouse comes down to the bottom of the picture, as on YouTube. The strip catches that: YouTube's own player
-   would keep the mouse to itself. Under the subtitles there is none: what is at their bottom must stay within reach */
+/* hidden until the mouse comes down to the bottom, as on YouTube. Over the picture a strip catches that: YouTube's own player
+   would keep the mouse to itself. Over the subtitles the page notices by itself, so nothing there is covered */
 #liveControls { position: absolute; left: 0; right: 0; bottom: 0; z-index: 8; min-width: 0; transform: translateY(101%); visibility: hidden;
   transition: transform .25s ease, visibility 0s .25s; }
 #live.bar-on #liveControls, #liveControls:has(:focus-visible) { transform: none; visibility: visible; transition: transform .25s ease; }
 .barhot { position: absolute; bottom: 0; z-index: 2; }
-#barHot { left: 0; width: 50%; height: 96px; }
+#barHot { left: 0; width: var(--left); height: 96px; }
+/* between the picture and the subtitles: drag to share the width differently */
+#liveSplit { position: absolute; top: 0; bottom: 0; left: calc(var(--left) - 4px); width: 9px; z-index: 7; cursor: col-resize; touch-action: none; }
+#liveSplit::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 3px; background: transparent; transition: background .15s; }
+#liveSplit:hover::after, #live.splitting #liveSplit::after { background: #ffffff66; }
+#live.splitting { user-select: none; cursor: col-resize; }
+#live.splitting iframe { pointer-events: none; }
+#live:fullscreen #liveSplit { display: none; }
+#pipMirror { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.btnPip svg { fill: currentColor; }
+.btnPip.on { background: #fff !important; color: #000; border-radius: 50%; }
+.btnPip.on svg { fill: #000; }
+.btnPip[hidden] { display: none; }
 #live:fullscreen #barHot { width: 100%; }
 /* while the mouse is at the bar, YouTube's player lets it through: moving up and away from the bar is then noticed */
 #live.bar-near #liveFrame { pointer-events: none; }

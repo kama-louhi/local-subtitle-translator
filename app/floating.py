@@ -7,13 +7,17 @@ import json
 from fastapi import APIRouter, Form, HTTPException
 
 router = APIRouter(prefix="/api/float")
-host = None  # set by desktop.py: open() / close() / rekey()
-_state = {"open": False, "line": {}}
+host = None  # set by desktop.py: open() / close() / rekey(), open_video() / close_video()
+_state = {"open": False, "line": {}, "video": False}
 
 
 def closed():
     """The window is gone (closed by any means)."""
     _state.update(open=False, line={})
+
+
+def video_closed():
+    _state["video"] = False
 
 
 def current():
@@ -47,6 +51,27 @@ def close_window():
     if _state["open"]:
         _need_host().close()
     closed()
+    return {"ok": True}
+
+
+# The picture in a small window of its own (static/pip.html); the page sends it there itself.
+@router.get("/video")
+def video_info():
+    return {"open": _state["video"]}
+
+
+@router.post("/video/open")
+def open_video(width: int = Form(480), height: int = Form(270)):
+    _need_host().open_video(max(260, min(width, 1600)), max(100, min(height, 1600)))
+    _state["video"] = True
+    return {"ok": True}
+
+
+@router.post("/video/close")
+def close_video():
+    if host:
+        host.close_video()
+    video_closed()
     return {"ok": True}
 
 

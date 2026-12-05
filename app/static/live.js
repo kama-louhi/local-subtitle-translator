@@ -72,6 +72,108 @@
   own.addEventListener("ended", () => { if (token && running && retried++ < 3) startOwn(); });
   own.addEventListener("playing", () => { retried = 0; });
 
+  // ------------------------------------------------------------ the picture in a small window of its own
+  // Only a <video> of ours can go there. While YouTube's player is showing a stream, ours takes over for as long.
+  let pip = false;
+  const pipButtons = document.querySelectorAll(".btnPip");
+  const intoPip = (v) => v.requestPictureInPicture().then(() => true, () => false);
+  const markPip = () => pipButtons.forEach((b) => {
+    if (desktop) b.hidden = false;
+    b.classList.toggle("on", !!(document.pictureInPictureElement || window.pipWindow.source()));
+  });
+  // A stream shown there as it is would get a timeline and skip buttons, as a file does. A live copy of our player's
+  // picture has neither; the sound and the timing of the subtitles stay with our player.
+  const mirror = document.createElement("video");
+  mirror.id = "pipMirror";
+  mirror.muted = mirror.playsInline = true;
+  // The copy has no sound of its own: its speaker button is a switch for the stream's, and shows how that stands.
+  const likeMuted = () => { mirror.dataset.muted = String(video.muted); mirror.muted = video.muted; };
+  mirror.addEventListener("volumechange", () => {
+    if (String(mirror.muted) === mirror.dataset.muted) return;  // set by us
+    mirror.dataset.muted = String(mirror.muted);
+    video.muted = mirror.muted;
+  });
+  video.addEventListener("volumechange", () => { if (mirrored()) likeMuted(); });
+  document.body.append(mirror);
+  const mirrored = () => document.pictureInPictureElement === mirror;
+  function reflect() {
+    const picture = own.captureStream().getVideoTracks();
+    if (!picture.length) return false;
+    mirror.srcObject = new MediaStream(picture);
+    likeMuted();
+    mirror.play().catch(() => { mirror.dataset.muted = "true"; mirror.muted = true; mirror.play().catch(() => {}); });
+    return true;
+  }
+  async function mirrorIntoPip() {
+    if (!reflect()) return false;
+    if (!mirror.readyState) await new Promise((ok) => mirror.addEventListener("loadedmetadata", ok, { once: true }));
+    return intoPip(mirror);
+  }
+  own.addEventListener("playing", () => { if (mirrored()) reflect(); });  // our player may have started afresh
+  // its play / pause button works on the stream (a pause of our own doing, as the copy is renewed, is not a wish)
+  mirror.addEventListener("pause", () => setTimeout(() => { if (mirrored() && mirror.paused && !own.paused) togglePlay(); }, 200));
+  mirror.addEventListener("play", () => { if (mirrored() && token && own.paused && own.readyState > 2) togglePlay(); });
+  // In the desktop program it is a window of our own instead (pipwin.js).
+  let desktop = false;
+  fetch("/api/float").then((r) => r.json()).then((j) => { desktop = !!j.native; if (desktop) markPip(); }).catch(() => {});
+  const windowed = (source, live) => window.pipWindow.open(source, {
+    live,
+    paused: () => source.paused,
+    muted: () => video.muted,
+    toggle: () => (live ? togglePlay() : source.paused ? source.play() : source.pause()),
+    mute: () => (video.muted = !video.muted),
+    skip: (s) => { if (!live) video.currentTime += s; },
+    closed: () => { markPip(); if (live && pip) { pip = false; if (running) showPicture(); } },
+  }).then((ok) => { markPip(); if (!ok) toast("子母畫面開不起來。"); return ok; });
+  const intoLivePip = () => (desktop ? windowed(own, true) : mirrorIntoPip());
+  async function livePip() {
+    if (token && own.videoWidth) { if (!(await intoLivePip()) && !desktop) toast("子母畫面開不起來。"); return; }
+    if (status.archive) return toast("直播存檔用的是 YouTube 播放器，不能開子母畫面。");
+    if (!(running && status.state === "live" && status.picture)) return toast("現在沒有可以縮小的畫面。");
+    pip = true;
+    toast("準備畫面中…");
+    own.addEventListener("loadedmetadata", async () => {
+      if (!pip || document.pictureInPictureElement) return;
+      if (!(await intoLivePip()) && !desktop) toast("畫面準備好了，再按一次子母畫面。");
+    }, { once: true });
+    showPicture();
+  }
+  pipButtons.forEach((b) => {
+    b.hidden = !document.pictureInPictureEnabled;
+    b.onclick = async () => {
+      if (window.pipWindow.source()) return window.pipWindow.close();
+      if (document.pictureInPictureElement) return document.exitPictureInPicture();
+      if (b.closest("#liveControls")) return livePip();
+      if (!video.videoWidth) return toast("現在沒有可以縮小的畫面。");
+      if (desktop) return windowed(video, false);
+      if (!(await intoPip(video))) toast("子母畫面開不起來。");
+    };
+  });
+  for (const v of [video, mirror]) {
+    v.addEventListener("enterpictureinpicture", markPip);
+    v.addEventListener("leavepictureinpicture", () => {
+      markPip();
+      if (v !== mirror) return;
+      mirror.srcObject = null;
+      if (pip) { pip = false; if (running) showPicture(); }
+    });
+  }
+
+  // ------------------------------------------------------------ how the width is shared: picture | subtitles
+  const stage = $("#live"), split = $("#liveSplit");
+  const share = (percent) => stage.style.setProperty("--split", percent + "%");
+  if (+localStorage.liveSplit) share(+localStorage.liveSplit);
+  split.addEventListener("pointerdown", (e) => { split.setPointerCapture(e.pointerId); stage.classList.add("splitting"); });
+  split.addEventListener("pointermove", (e) => {
+    if (!stage.classList.contains("splitting")) return;
+    const r = stage.getBoundingClientRect();
+    const at = Math.max(300, Math.min(r.width - 340, e.clientX - r.left));
+    localStorage.liveSplit = (at / r.width * 100).toFixed(2);
+    share(localStorage.liveSplit);
+  });
+  split.addEventListener("lostpointercapture", () => stage.classList.remove("splitting"));
+  split.addEventListener("dblclick", () => { localStorage.removeItem("liveSplit"); stage.style.removeProperty("--split"); });
+
   // ------------------------------------------------------------ play / pause, from the bar underneath
   let pausedAt = 0;
   const playing = () => (token ? !own.paused : !!videoId && yt.playerState !== 2);
@@ -106,14 +208,22 @@
     $("#live").classList.toggle("bar-near", atBar);
   }
   for (const el of [bar, $("#barHot")]) {
-    el.addEventListener("pointerenter", () => { clearTimeout(leaving); atBar = true; showBar(); });
-    el.addEventListener("pointerleave", () => { clearTimeout(leaving); leaving = setTimeout(() => { atBar = false; showBar(); }, 700); });
+    el.addEventListener("pointerenter", () => { clearTimeout(leaving); leaving = 0; atBar = true; showBar(); });
+    el.addEventListener("pointerleave", () => { clearTimeout(leaving); leaving = setTimeout(() => { leaving = 0; atBar = false; showBar(); }, 700); });
   }
   bar.addEventListener("pointerdown", () => (held = true));  // dragging the volume or the timeline may leave the bar
   ["pointerup", "pointercancel"].forEach((n) => addEventListener(n, () => { if (held) { held = false; showBar(); } }));
   $("#liveQual").addEventListener("change", () => $("#liveQual").blur());
   // a button clicked with the mouse keeps the focus; a shortcut key pressed later would then hold the bar open
   bar.addEventListener("click", (e) => { if (e.detail) e.target.closest("button")?.blur(); });
+  // over the subtitles: no strip there, which would keep clicks from the lines under it
+  const right = $("#liveRight");
+  right.addEventListener("pointermove", (e) => {
+    const near = e.clientY > right.getBoundingClientRect().bottom - 96;
+    if (near) { clearTimeout(leaving); leaving = 0; atBar = true; showBar(); }
+    else if (atBar && !leaving) leaving = setTimeout(() => { leaving = 0; atBar = false; showBar(); }, 700);
+  });
+  right.addEventListener("pointerleave", () => { if (atBar) { clearTimeout(leaving); leaving = setTimeout(() => { leaving = 0; atBar = false; showBar(); }, 700); } });
   $("#barHot").onclick = () => togglePlay();
   $("#barHot").ondblclick = () => $("#liveFull").click();
   $("#liveLeft").addEventListener("click", (e) => { if (e.target.id === "liveLeft" && videoId) togglePlay(); });
@@ -141,7 +251,7 @@
   /** Which picture to show: YouTube's player for "now" in automatic quality; otherwise (synchronized, a chosen
       quality, or a site without such a player) ours. */
   function showPicture() {
-    const ours = !status.archive && running && status.state === "live" && status.picture && (view === "sync" ? status.timed : !status.video || quality);
+    const ours = !status.archive && running && status.state === "live" && status.picture && (pip || (view === "sync" ? status.timed : !status.video || quality));
     if (ours) {
       embed("");
       if (!token) startOwn(); else fitDelay();
@@ -582,7 +692,7 @@
     $("#liveState").textContent = (running && (s.warning || s.notice)) || s.message;  // why lines may lack a translation
     $("#liveState").classList.toggle("err", s.state === "error");
     $("#liveTitle").textContent = s.title;
-    if (!running) { stopOwn(); if (!cover.hidden) endShot(); }
+    if (!running) { pip = false; if (document.pictureInPictureElement?.id === "pipMirror") document.exitPictureInPicture(); if (window.pipWindow.source() === own) window.pipWindow.close(); stopOwn(); if (!cover.hidden) endShot(); }
     if (s.warning && s.warning !== warned) toast(s.warning);
     warned = s.warning || "";
     showEngine();
