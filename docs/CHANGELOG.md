@@ -1,5 +1,11 @@
 # 版本紀錄 / Changelog
 
+## 1.1.9（2026-12-06）
+- 第一次開啟時介面是英文，可在「設定」換成中文；README 以英文為主，中文版改名為 README.zh-TW.md
+  *The interface starts in English (Chinese is one click away in Settings); the README is English first, the Chinese one is README.zh-TW.md*
+- README 加上實際操作截圖
+  *The README shows the real program*
+
 ## 1.1.8（2026-12-06）
 - 顯示卡記憶體少用約 0.8GB、記憶體少用約 1.2GB：語音辨識和翻譯改用較省的格式，翻譯程式不再保留舊紀錄快取
   *About 0.8 GB less graphics memory and 1.2 GB less RAM: leaner number formats for recognition and translation, and no cache of old requests*

@@ -1,7 +1,8 @@
 "use strict";
 // Interface language. The page is written in Chinese; in English mode every interface string is looked up here
 // (exact text first, then patterns). Subtitles, translations and video titles are never touched.
-const UI_LANG = localStorage.uiLang === "en" ? "en" : "zh";
+// A new installation starts in English; Chinese is chosen in the settings.
+const UI_LANG = localStorage.uiLang === "zh" ? "zh" : "en";
 
 const EN = {
   "影片": "Video", "直播": "Live", "直播畫面": "Live stream", "貼上直播或直播存檔網址，按「開始」": "Paste a stream or stream archive address and press Start",

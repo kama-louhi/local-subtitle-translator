@@ -1,6 +1,6 @@
 # Video Subtitle Translator: full guide
 
-[中文](GUIDE.md) | **English**　·　[Back to the short readme](../README.en.md)
+[中文](GUIDE.md) | **English**　·　[Back to the short readme](../README.md)
 
 Paste a YouTube URL or pick a video file. The app transcribes **Japanese / English** speech and translates it into **Traditional Chinese or English**.
 Video on the left, line-by-line subtitles on the right, handy for learning Japanese while watching. It can run entirely on your own computer, or use Google Gemini for better quality.
@@ -32,7 +32,7 @@ Everyone gets the same package versions (listed in `constraints.txt`; only yt-dl
 
 The first video also downloads the models (about 1.6 GB for speech, several GB for translation).
 
-The interface starts in Chinese: press the **gear icon**, then **介面語言 / Language → English**.
+The interface starts in English. For Chinese, press the **gear icon**, then **介面語言 / Language → 中文**.
 
 ## Usage
 1. **＋ New** → paste a URL or choose a file → pick the video language and "Translate into" → Start
